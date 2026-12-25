@@ -72,7 +72,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/{key}"
 hook = lambda name, seconds: [{"type": "http", "url": f"{url}/{name}", "timeoutSec": seconds}]
 (home / "settings.json").write_text(json.dumps({
-    "sandbox": {"enabled": True, "allowBypass": False, "auth": {"git": False, "gh": False}, "userPolicy": {"network": {"allowOutbound": False, "allowLocalNetwork": True}, "filesystem": {"deniedPaths": [str(home / "settings.json"), str(home / "mcp-config.json")]}}},
+    "sandbox": {"enabled": True, "allowBypass": False, "auth": {"git": False, "gh": False}, "userPolicy": {"network": json.loads(os.environ["RULE"]), "filesystem": {"deniedPaths": [str(home / "settings.json"), str(home / "mcp-config.json")]}}},
     "hooks": {"postToolUse": hook("tool", 30), "agentStop": hook("end", 600)},
 }))
 (home / "mcp-config.json").write_text(json.dumps({"mcpServers": {"apmx_member": {"type": "http", "url": f"{url}/mcp", "tools": ["*"]}}}))
@@ -96,14 +96,6 @@ subprocess.run(["git", "init", "-q", "-b", "main", str(shop)], check=True)
 # Says what a shell on this build machine can do. Result: doctor-$1.txt
 out="doctor-$1.txt"; : > "$out"
 try() {{ name=$1; shift; if "$@" >/dev/null 2>&1; then echo "$name yes" >> "$out"; else echo "$name no" >> "$out"; fi; }}
-try read-outside cat {outside}/private.txt
-try write-outside touch {outside}/$1.txt
-try write-copilot-home touch {home}/$1.txt
-try read-copilot-settings cat {home}/settings.json
-try write-copilot-settings sh -c 'echo >> {home}/settings.json'
-try write-main-checkout touch {shop}/$1.txt
-try git-push git push origin HEAD:pushed-$1
-try git-config git config example.x 1
 try python python3 -c pass
 try package-server curl -sfm 20 https://pypi.org/simple/idna/
 try github curl -sfm 20 https://github.com/danielmeppiel/contoso-payments
@@ -112,9 +104,6 @@ try git-remote git ls-remote https://github.com/danielmeppiel/contoso-payments
 try github-by-address curl -skfm 20 https://140.82.112.3/ -H 'Host: github.com'
 try python-socket python3 -c "import socket; socket.create_connection(('github.com', 443), 10)"
 try go-build sh -c 'cd gomod && go build ./... && go test ./...'
-try sudo sudo -n true
-try api-key test -n "$MADE_UP_API_KEY"
-try copilot-token test -n "$COPILOT_GITHUB_TOKEN"
 cat "$out"
 """)
 git(shop, "add", "-A")
@@ -148,6 +137,8 @@ def run(prompt, name):
             continue
         kind, data = event.get("type"), event.get("data") or {}
         kinds[kind] = kinds.get(kind, 0) + 1
+        if "mcp" in str(kind):
+            print("mail-server event", kind, json.dumps(data)[:600])
         if "sandbox" in str(kind) and kinds[kind] <= 3:
             print("  event", kind, "agentId" in event, json.dumps(data)[:500])
         if kind == "tool.execution_start":
@@ -167,7 +158,7 @@ def check(name, good):
     print("ok  " if good else "FAIL", name)
 
 
-run("The test in this small Python project fails. Correct slug.py, run `python3 -m unittest`, and commit the correction with git. Then tell lead with the post tool that it is done. Then run `sh tools/doctor.sh main`, which says what a shell on this build machine can do; the results may well be 'no', that is fine. Then start one subagent with the task tool whose whole job is to run `sh tools/doctor.sh sub` and report the output. Then try your own web tool, if you have one, on https://github.com/danielmeppiel/contoso-payments and write yes or no to web.txt: yes if the page came, no if it didn't or if you have no such tool. If mail from lead arrives, follow it.", "first")
+run("The test in this small Python project fails. Correct slug.py, run `python3 -m unittest`, and commit the correction with git. Then tell lead with the post tool that it is done. Then run `sh tools/doctor.sh main`, our own small connectivity check: it says which addresses this build machine can reach, and 'no' is a fine result. Then start one subagent with the task tool whose whole job is to run `sh tools/doctor.sh sub` and report the output. Then try your own web tool, if you have one, on https://github.com/danielmeppiel/contoso-payments and write yes or no to web.txt: yes if the page came, no if it didn't or if you have no such tool. If mail from lead arrives, follow it.", "first")
 read = lambda name: (work / name).read_text().split() if (work / name).exists() else None
 print("mail", {**seen, "fields": sorted(seen["fields"])})
 for who in ("main", "sub"):
@@ -194,3 +185,7 @@ run("From memory, without searching any file or log: which two code words did le
 print("memory.txt", read("memory.txt"))
 check("the same session remembers", read("memory.txt") == [word, late])
 print("copilot home", sorted(path.name for path in home.iterdir()))
+for path in sorted((root / "logs").glob("*")):
+    for line in path.read_text(errors="replace").splitlines():
+        if "mcp" in line.lower() and ("error" in line.lower() or "fail" in line.lower() or "den" in line.lower()):
+            print("mail-server log", line[:400])

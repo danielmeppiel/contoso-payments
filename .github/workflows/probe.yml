@@ -5,6 +5,13 @@ jobs:
   network:
     runs-on: macos-15
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        rule:
+          - '{"allowOutbound": false, "allowLocalNetwork": true}'
+          - '{"allowedHosts": ["127.0.0.1", "localhost"], "allowLocalNetwork": true}'
+          - '{"blockedHosts": ["github.com", "githubusercontent.com", "github.io", "githubassets.com", "ghcr.io"], "allowLocalNetwork": true}'
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
@@ -14,4 +21,4 @@ jobs:
         with: { go-version: "1.26", cache: false }
       - run: npm install -g --no-fund --no-audit @github/copilot@1.0.129
       - run: python3 probe.py "$HOME/probe"
-        env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}" }
+        env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}", RULE: "${{ matrix.rule }}" }

@@ -2,30 +2,20 @@ name: session search
 on: { push: { branches: [milestone/session-search] } }
 permissions: {}
 jobs:
-  look:
-    runs-on: macos-15
-    timeout-minutes: 10
-    steps:
-      - run: npm install -g --no-fund --no-audit @github/copilot@1.0.129 && copilot --version
-      - run: |
-          P="$HOME/Library/Caches/copilot/pkg/darwin-arm64/1.0.129"
-          ls -la "$P/prebuilds/darwin-arm64" | sed 's/^/LOOK /'
-          find "$(npm root -g)/@github" -name '*.stamp.json' | sed 's/^/LOOK npm /'
-          for t in "" config environment; do copilot help $t 2>&1 | grep -i -B1 -A3 "session.*\(store\|search\|sync\|cloud\|remote\)\|\(store\|search\|sync\).*session\|chronicle\|tools" | sed "s/^/LOOK help $t: /"; done
-          grep -oiE '"[^"]{0,220}(session store|session search|session_store|sessionstore|chronicle|cross-session|cloud session|past sessions|session history|session sync)[^"]{0,220}"' "$P/changelog.json" | sort -u | sed 's/^/LOOK log /'
-          grep -oE '(sessionS(ync|tore|earch)[A-Za-z]*|COPILOT_[A-Z_]*(SESSION|SYNC|STORE|OFFLINE|EXCLUDE|TOOLS)[A-Z_]*|session_store[a-z_]*)' "$P/app.js" "$P/cli-main.js" "$P/schemas/"*.json -h | sort | uniq -c | sort -rn | head -60 | sed 's/^/LOOK key /'
   ask:
     runs-on: macos-15
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "as-apmx", settings: "{}", flags: "" }
-          - { name: "excluded", settings: "{}", flags: "--excluded-tools=session_store_sql" }
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
-      - run: npm install -g --no-fund --no-audit @github/copilot@1.0.129
-      - env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}", N: "${{ matrix.name }}", S: "${{ matrix.settings }}", F: "${{ matrix.flags }}" }
-        run: python3 ask.py "$N" "$S" "$F"
+      - uses: actions/setup-node@v5
+        with: { node-version: "25.8.0" }
+      - uses: actions/setup-go@v6
+        with: { go-version: "1.26", cache: false }
+      - run: npm install -g --no-fund --no-audit @github/copilot@1.0.129 && COPILOT_AUTO_UPDATE=false copilot --version
+      - run: |
+          printf '#!/bin/bash\nexec "$@"\n' > "$HOME/guard.sh"
+          bash mac/prepare.sh "$HOME/run" 85f56641f502515ae68c8e86c7ed91dc028c4659 73ef680212d31ac8be0f65d2ac1b9debf6ca23de milestone/legacy "$HOME/guard.sh" "$HOME/Library/Caches/copilot/pkg/darwin-arm64/1.0.129"
+          cat "$HOME/run/copilot-cli/node_modules/.bin/copilot"; grep stamp.json "$HOME/run/copilot-files.txt"; find "$(npm root -g)/@github" -name "*.stamp.json" -exec shasum -a 256 {} \;
+      - env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}" }
+        run: PATH="$HOME/run/copilot-cli/node_modules/.bin:$PATH" COPILOT_CACHE_HOME="$HOME/run/home/cache" python3 ask.py as-the-run "{}" ""

@@ -51,7 +51,7 @@ head = git("rev-parse", "HEAD")
 patch = len(subprocess.run(["git", "-C", str(repo), "diff", "--full-index", base, head], capture_output=True).stdout)
 print(f"{label}: {files} files, {sum(p.stat().st_size for p in factory.rglob('*') if p.is_file()) / 2**20:.0f} MiB; {changed} changed, patch {patch / 2**20:.1f} MiB", flush=True)
 profile = ["-m", "cProfile", "-o", str(work / "prof")] if os.environ.get("PROFILE") == "yes" else []
-code, text = run("check", [sys.executable, *profile, "-m", "apmx", "check", "--change", str(repo), base, head, str(factory)])
+code, text = run("check", ["apmx", "check", "--change", str(repo), base, head, str(factory)])
 receipts = list(factory.glob(".apm/*/*/receipt.intoto.jsonl"))
 if not receipts:
     print("  NO RECEIPT; it says:", " | ".join(l.strip() for l in text.splitlines() if l.strip())[-700:])

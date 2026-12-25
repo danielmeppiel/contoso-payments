@@ -17,15 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
-      - uses: actions/setup-python@v6
-        with: { python-version: "3.12" }
-      - run: |
-          git clone -q https://github.com/danielmeppiel/apmx.git "$RUNNER_TEMP/apmx"
-          git -C "$RUNNER_TEMP/apmx" checkout -q 812ea05b55f879f402bfb0446520779eb21f9aae
-          pip install -q "$RUNNER_TEMP/apmx[factory]"
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 0564d48c7cf86dd319571e460db388ed776bc6f0, path: apmx-source }
+      - uses: ./apmx-source/.github/actions/setup-from-source
+        with: { path: apmx-source }
       - id: check
         run: env -u GH_TOKEN python size.py "$RUNNER_TEMP/size" ${{ matrix.files }} ${{ matrix.changed }} ${{ matrix.mib }} ${{ matrix.label }}
-      - uses: danielmeppiel/apmx/.github/actions/attest@812ea05b55f879f402bfb0446520779eb21f9aae
+      - uses: ./apmx-source/.github/actions/attest
         with:
           receipt: ${{ steps.check.outputs.receipt }}
           repository: ${{ steps.check.outputs.repository }}
@@ -46,12 +44,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
-      - uses: actions/setup-python@v6
-        with: { python-version: "3.12" }
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 0564d48c7cf86dd319571e460db388ed776bc6f0, path: apmx-source }
+      - uses: ./apmx-source/.github/actions/setup-from-source
+        with: { path: apmx-source }
       - run: |
-          git clone -q https://github.com/danielmeppiel/apmx.git "$RUNNER_TEMP/apmx"
-          git -C "$RUNNER_TEMP/apmx" checkout -q 812ea05b55f879f402bfb0446520779eb21f9aae
-          pip install -q "$RUNNER_TEMP/apmx[factory]"
           for size in "1000 1" "1000000 100"; do
             set -- $size
             python hostile.py "$RUNNER_TEMP/h$1" $1 $2 "$RUNNER_TEMP/commits"

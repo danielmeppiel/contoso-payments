@@ -1,0 +1,27 @@
+name: apmx size tests
+on: { push: { branches: [apmx-size-tests] } }
+permissions: {}
+jobs:
+  size:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: main-within-limits, raise: "no", files: 9000, changed: 1000, mib: 2.5 }
+          - { label: main-large, raise: "no", files: 100000, changed: 20000, mib: 50 }
+          - { label: raised-large, raise: "yes", files: 100000, changed: 20000, mib: 50 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: |
+          git clone -q https://github.com/danielmeppiel/apmx.git "$RUNNER_TEMP/apmx"
+          git -C "$RUNNER_TEMP/apmx" checkout -q 49237bc516197445a0ba3d549eca697eef03782e
+          if [ "${{ matrix.raise }}" = yes ]; then bash raise.sh "$RUNNER_TEMP/apmx"; fi
+          pip install -q "$RUNNER_TEMP/apmx[factory]"
+      - run: python size.py "$RUNNER_TEMP/size" ${{ matrix.files }} ${{ matrix.changed }} ${{ matrix.mib }} ${{ matrix.label }}
+        env: { APMX_SOURCE: "${{ runner.temp }}/apmx" }

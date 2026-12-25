@@ -1,30 +1,27 @@
-name: apmx worktree tests
-on: { push: { branches: [apmx-worktree-tests] } }
+name: apmx account tools tests
+on: { push: { branches: [apmx-account-tools-tests] } }
 permissions: {}
-env: { APMX_COMMIT: 85f56641f502515ae68c8e86c7ed91dc028c4659 }
 jobs:
   test:
-    name: ${{ matrix.test }} (${{ matrix.os }})
+    name: ${{ matrix.test }} ${{ matrix.label }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, target: linux-x86_64, test: files }
-          - { os: ubuntu-24.04, target: linux-x86_64, test: fence }
-          - { os: ubuntu-24.04, target: linux-x86_64, test: no-sandbox }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: member, label: main, commit: 49237bc, expect: possible, subagents: "yes" }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: main, commit: 49237bc, expect: report, subagents: "yes" }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: v0.8.0, commit: v0.8.0, expect: report, subagents: "no" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 55
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
-      - uses: actions/setup-go@v6
-        with: { go-version: "1.24", cache: false }
       - uses: actions/setup-node@v5
         with: { node-version: "24" }
       - run: npm install -g --no-fund --no-audit @github/copilot@1.0.129
-      - if: runner.os == 'Linux' && matrix.test != 'no-sandbox'
+      - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q | tail -1
           sudo apt-get install -y -q bubblewrap slirp4netns | tail -1
@@ -33,9 +30,9 @@ jobs:
       - name: Install APMX at the commit to test, with its APM program
         run: |
           git clone -q https://github.com/danielmeppiel/apmx.git "$RUNNER_TEMP/apmx"
-          git -C "$RUNNER_TEMP/apmx" checkout -q "$APMX_COMMIT"
+          git -C "$RUNNER_TEMP/apmx" checkout -q ${{ matrix.commit }}
           pip install -q "$RUNNER_TEMP/apmx[factory]"
           python "$RUNNER_TEMP/apmx/scripts/release.py" provision-apm --target ${{ matrix.target }} --output "$RUNNER_TEMP/apm/apm-backend"
           echo "APMX_APM_BACKEND=$RUNNER_TEMP/apm/apm-backend/apm" >> "$GITHUB_ENV"
-      - run: python real-tests-worktree.py --work "$RUNNER_TEMP/tests" ${{ matrix.test }}
-        env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}" }
+      - run: python real-tests-account.py --work "$RUNNER_TEMP/tests" ${{ matrix.test }}
+        env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}", EXPECT: "${{ matrix.expect }}", SUBAGENTS: "${{ matrix.subagents }}", ALL_CALLS: "yes" }

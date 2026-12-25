@@ -23,6 +23,8 @@ with (temp / "gate.log").open("wb") as out:
             tree |= {p for p, parent, _r in rows if parent in tree}
         peak = max(peak, sum(r for p, _q, r in rows if p in tree))
         least = min(least, shutil.disk_usage(temp).free)
+        if time.monotonic() - began > float(os.environ.get('LIMIT', 1e9)):
+            child.kill()
         time.sleep(0.2)
 print(f"{label} gate: exit {child.returncode}, {time.monotonic() - began:.0f} s, peak {peak // 1024} MB, disk {max(0, free - least) // 2**20} MB", flush=True)
 print("\n".join("    " + l[:170] for l in (temp / "gate.log").read_text().splitlines() if l[:3] in ("[+]", "[x]", "[!]")))

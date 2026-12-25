@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: actions/checkout@v5
-        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 0564d48c7cf86dd319571e460db388ed776bc6f0, path: apmx-source }
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 0b4cc505d0a35f299bce7737f18f8beedfa5c663, path: apmx-source }
       - uses: ./apmx-source/.github/actions/setup-from-source
         with: { path: apmx-source }
       - id: check
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: actions/checkout@v5
-        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 0564d48c7cf86dd319571e460db388ed776bc6f0, path: apmx-source }
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 0b4cc505d0a35f299bce7737f18f8beedfa5c663, path: apmx-source }
       - uses: ./apmx-source/.github/actions/setup-from-source
         with: { path: apmx-source }
       - run: |
@@ -55,3 +55,12 @@ jobs:
             read base head < "$RUNNER_TEMP/commits"
             python gate.py "$RUNNER_TEMP/h$1" $base $head "hostile, $1 files," 1
           done
+          repo="$RUNNER_TEMP/h1000"
+          entry="100644 blob $(git -C "$repo" hash-object -w --stdin <<< x)"
+          for level in 1 2 3 4 5 6 7 8 9 10; do
+            tree=$(for n in 0 1 2 3 4 5 6 7 8 9; do printf '%s\t%s\n' "$entry" "$n"; done | git -C "$repo" mktree)
+            entry="040000 tree $tree"
+          done
+          read base head < <(git -C "$repo" rev-parse base head | xargs)
+          head=$(git -C "$repo" -c user.name=x -c user.email=x@example.invalid commit-tree "$tree" -p "$base" -m bomb)
+          LIMIT=300 python gate.py "$repo" $base $head "hostile, 10 billion files in 1 KB," -9

@@ -1,7 +1,7 @@
 name: apmx final tests (rehearsal)
 on: { push: { branches: [apmx-final-tests-rehearsal] } }
 permissions: {}
-env: { APMX_COMMIT: d0da3a87deaa4c9245fd20aaa18a9c812d009c45 }
+env: { APMX_COMMIT: f8e046cb5f962ff6fc78f1e3ac704db8168a7dae }
 jobs:
   test:
     name: ${{ matrix.test }} (${{ matrix.os }})

@@ -206,6 +206,8 @@ class Test(base.Test):
         if self.model:
             sent = {who: [names for by, names in self.model.offered if by == who] for who in ("agent", "helper")}
             self.expect("rehearsal: Copilot's last list is what the model got last", lists and sent["agent"] and set(sent["agent"][-1]) == lists[-1][1])
+            everything = set().union(*sent["agent"], *sent["helper"])
+            self.expect(f"rehearsal: none of the eight was sent to the model, for the agent or a helper, before or after going on: {sorted(everything & set(EIGHT))}", not everything & set(EIGHT))
             say(f"  rehearsal: requests {({who: len(rows) for who, rows in sent.items()})}, different lists {({who: len(set(rows)) for who, rows in sent.items()})}, the helper has more than the agent: {sorted(set().union(*sent['helper']) - set().union(*sent['agent']))}")
 
     def calls_agree(self, equal: bool) -> None:
@@ -302,13 +304,15 @@ exec "{shutil.which("copilot")}" "${{given[@]}}"
 """)
         (tools / "copilot").chmod(0o755)
         self.env["PATH"] = f"{tools}{os.pathsep}{self.env['PATH']}"
-        self.stand_in([shell("echo hello > hello.txt"), "Done."], [])
+        self.stand_in([shell("echo hello > hello.txt"), helper("Say done"), "Done."], ["done"])
         self.factory("any", "Create hello.txt.", "raise SystemExit(0)\n")
         self.repository()
         child = self.start("./factory")
         child.wait(900)
         self.expect(f"apmx ended with 0: {child.returncode}", child.returncode == 0)
         lists = [{tool["name"] for tool in event["data"]["tools"]} for event in self.events() if event.get("type") == "session.tool_baseline"]
+        helped = set().union(*(names for who, names in self.model.offered if who == "helper"))
+        self.expect(f"without the exclusion a helper gets some of the eight: {sorted(helped & set(EIGHT))}", helped & set(EIGHT))
         self.expect(f"without the exclusion Copilot's list names some of the eight: {sorted(set().union(*lists) & set(EIGHT))}", lists and set().union(*lists) & set(EIGHT))
 
     def run_mail(self) -> None:

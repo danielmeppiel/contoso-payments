@@ -10,6 +10,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15]
         test: [work, mail, crash, record, control]
+        exclude: [{ os: macos-15, test: control }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     steps:

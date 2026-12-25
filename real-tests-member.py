@@ -222,6 +222,20 @@ def main() -> int:
     say(f"result {[line if line in known else 'something else' for line in lines]}")
     seen = events(home)
     say(f"end hook held for {[round(b - a, 1) for a, b in stops(seen)]} s")
+    said = data.get("result") or {}
+    say(f"outcome {said.get('outcome')} stop reason {said.get('stop_reason')}")
+    kinds = [row[0] for row in query(lead, "SELECT kind FROM messages WHERE from_unit='ana' ORDER BY id")]
+    say(f"the agent wrote {kinds}")
+    names = {}
+    for event in sorted(seen, key=at):
+        kind, facts_ = event["type"], event.get("data") or {}
+        if kind == "tool.execution_start":
+            names[facts_.get("toolCallId")] = facts_.get("toolName")
+        if kind.startswith(("tool.execution", "assistant.turn", "session.error", "hook.start", "abort")):
+            what = facts_.get("hookType") or names.get(facts_.get("toolCallId")) or ""
+            good = "" if facts_.get("success") is not False else " FAILED"
+            if what not in ("preToolUse", "userPromptSubmitted", "userPromptTransformed"):
+                say(f"  {at(event) - (sent_at or at(seen[0])):7.1f} s  {'sub ' if event.get('agentId') else ''}{kind} {what}{good}")
     calls = [e for e in seen if e["type"] == "tool.execution_complete"]
     if sent_at and calls:
         for who, some in (("main agent", False), ("subagent", True)):

@@ -1,0 +1,58 @@
+name: Differences
+on:
+  push:
+    branches: [milestone/differences]
+permissions: {}
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: differences
+    env:
+      GOFLAGS: -buildvcs=false
+      GOTOOLCHAIN: local
+      GOPROXY: "off"
+    steps:
+      - name: Fetch this public repository, without a token
+        working-directory: .
+        run: |
+          git init -q . && git fetch -q "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+          git fetch -q "https://github.com/$GITHUB_REPOSITORY" milestone/legacy milestone/factory milestone/api '+refs/pull/17/head'
+          git cat-file -e 73ef680212d31ac8be0f65d2ac1b9debf6ca23de || git fetch -q "https://github.com/$GITHUB_REPOSITORY" 73ef680212d31ac8be0f65d2ac1b9debf6ca23de
+      - name: Build the old program, the new one and the second model
+        run: |
+          go version; python3 --version; nproc
+          for v in old:fb12e0d9c2d259b6b114bd1d382369a025982181 new:25010fa680df5c566e1ac138fd6258c23e2388ef; do
+            mkdir -p "src/${v%%:*}" "bin/${v%%:*}" && git -C .. archive "${v#*:}" | tar -x -C "src/${v%%:*}"
+            (cd "src/${v%%:*}" && go build -o "../../bin/${v%%:*}/" ./cmd/...)
+          done
+          git show 73ef680212d31ac8be0f65d2ac1b9debf6ca23de:pence-factory/checks/check.py > check.py
+          cd model && gofmt -w cases.go && bash ../edit-1.sh && gofmt -w . && bash ../edit-2.sh && go vet . && go test .
+          # Only addition: every difference is also written to a file, and CASES answers given inputs.
+          cp ../extra.go . && perl -0pi -e 's/(\t\t\tif k != "same")( && !edge\[i\] && count\[k\] <= \*show)/$1 {\n\t\t\t\tdump(c, want[i], got[i])\n\t\t\t}\n$1$2/' main.go
+          grep -n 'dump(c' main.go && gofmt -l . && go build -o ../bin/model .
+      - name: The eight checks, once more
+        run: |
+          git -C .. diff --binary fb12e0d9c2d259b6b114bd1d382369a025982181 25010fa680df5c566e1ac138fd6258c23e2388ef > changes.diff
+          for c in builds tests-kept whole-pence same-output rounding instalments interest-conversion closing; do
+            rm -rf ../../eight && mkdir ../../eight && cp -r src/old/. ../../eight/ && cp changes.diff ../../eight/ && cp check.py ../../eight/
+            (cd ../../eight && git init -q . && python3 -I -B check.py "$c" | tail -2)
+          done
+      - name: The two recorded runs, with their seeds
+        run: |
+          DUMP=run-a.jsonl bin/model -show 0 "$PWD/bin/new" 3000 7 || true
+          DUMP=run-b.jsonl bin/model -show 0 "$PWD/bin/new" 8000 99 || true
+          wc -l run-a.jsonl run-b.jsonl
+      - name: Every difference, by cause
+        run: python3 analyse.py run-a.jsonl run-b.jsonl
+      - name: Smallest inputs
+        run: python3 smallest.py
+      - name: More of the same kinds, new seeds
+        run: |
+          for s in 2024 31337; do DUMP=more-$s.jsonl bin/model -show 0 "$PWD/bin/new" 20000 $s || true; done
+          python3 analyse.py more-*.jsonl | grep -v '^      \|^   ' | sed 's/^-- random [0-9]*, seed [0-9]*: //' | sort | uniq -c
+      - name: Beyond, with other generators
+        if: always()
+        run: python3 hunt.py 12000 1; python3 limits.py

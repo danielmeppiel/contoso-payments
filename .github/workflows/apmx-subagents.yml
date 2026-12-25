@@ -1,0 +1,40 @@
+# Copy to .github/workflows/apmx-subagents.yml on the test branch.
+# A push runs the short tests. Put [long] in the commit message to run only the long one.
+name: apmx subagents (real Copilot)
+on:
+  push:
+    branches: [test/apmx-subagents]
+permissions:
+  contents: read
+jobs:
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      LONG: ${{ contains(github.event.head_commit.message, '[long]') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: danielmeppiel/apmx
+          ref: 566304dbb4b726ba0ace0b31b5b1fd5090f80d2a # the commit under test
+          path: apmx
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet ./apmx
+      - run: npm install --global --no-fund --no-audit @github/copilot@1.0.129
+      - run: copilot --version
+      - name: T1, T5, T6
+        if: env.LONG == 'false'
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python real-tests-subagents/run.py --work "$RUNNER_TEMP/subagents"
+      - name: T6, longer than 600 s
+        if: env.LONG == 'true'
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: python real-tests-subagents/run.py --work "$RUNNER_TEMP/subagents" --only long

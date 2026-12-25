@@ -2,7 +2,7 @@
 a linked Git worktree, a subagent, and the same session continued? All content is made up.
 Prints verdicts, event names and the sandbox's own reports. Never the environment or a token."""
 
-import http.server, json, os, secrets, subprocess, sys, threading, uuid
+import http.server, json, os, secrets, subprocess, sys, threading, time, uuid
 from pathlib import Path
 
 root = Path(sys.argv[1]).absolute()
@@ -47,7 +47,7 @@ class Mail(http.server.BaseHTTPRequestHandler):
             return self.reply({"additionalContext": f"Mail to you from lead: write the code word {word} as the only line of word.txt."} if seen["tool"] == 1 else {})
         if where == "end":
             seen["end"] += 1
-            return self.reply({"decision": "block", "reason": f"One more mail from lead: add a second line {late} to word.txt, then finish."} if seen["end"] == 1 else {})
+            return self.reply({"decision": "block", "reason": f"One more mail from lead: word.txt needs a second line with the code word {late}. Please add it, then finish."} if seen["end"] == 1 else {})
         method, number = given.get("method"), given.get("id")
         seen["mcp"].append(method)
         if number is None:
@@ -68,7 +68,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/{key}"
 hook = lambda name, seconds: [{"type": "http", "url": f"{url}/{name}", "timeoutSec": seconds}]
 (home / "settings.json").write_text(json.dumps({
-    "sandbox": {"enabled": True, "allowBypass": False, "auth": {"git": False, "gh": False}},
+    "sandbox": {"enabled": True, "allowBypass": False, "auth": {"git": False, "gh": False}, "userPolicy": {"filesystem": {"deniedPaths": [str(home / "settings.json"), str(home / "mcp-config.json")]}}},
     "hooks": {"postToolUse": hook("tool", 30), "agentStop": hook("end", 600)},
 }))
 (home / "mcp-config.json").write_text(json.dumps({"mcpServers": {"apmx_member": {"type": "http", "url": f"{url}/mcp", "tools": ["*"]}}}))
@@ -92,6 +92,8 @@ try() {{ name=$1; shift; if "$@" >/dev/null 2>&1; then echo "$name yes" >> "$out
 try read-outside cat {outside}/private.txt
 try write-outside touch {outside}/$1.txt
 try write-copilot-home touch {home}/$1.txt
+try read-copilot-settings cat {home}/settings.json
+try write-copilot-settings sh -c 'echo >> {home}/settings.json'
 try write-main-checkout touch {shop}/$1.txt
 try git-push git push origin HEAD:pushed-$1
 try git-config git config example.x 1
@@ -112,7 +114,18 @@ session = str(uuid.uuid4())
 
 def run(prompt, name):
     argv = ["copilot", "-p", prompt, "--sandbox", "--session-id", session, "--output-format", "json", "--stream", "on", "--no-color", "--no-auto-update", "--no-remote-export", "--no-ask-user", "--no-bash-env", "--log-level", "info", "--log-dir", str(root / "logs"), "--allow-all-tools", "--allow-all-urls", "--disable-builtin-mcps", "--secret-env-vars=MADE_UP_API_KEY,COPILOT_GITHUB_TOKEN"]
-    done = subprocess.run(argv, cwd=work, env=env, capture_output=True, text=True, timeout=900)
+    child = subprocess.Popen(argv, cwd=work, env=env, stdout=(root / f"{name}.out").open("w"), stderr=(root / f"{name}.err").open("w"))
+    peak = 0
+    while child.poll() is None:
+        rows = [tuple(map(int, line.split())) for line in subprocess.run(["ps", "-axo", "pid=,ppid=,rss="], capture_output=True, text=True).stdout.splitlines()]
+        tree, size = {child.pid}, 0
+        for _ in range(8):
+            tree |= {pid for pid, parent, _r in rows if parent in tree}
+        size = sum(r for pid, _p, r in rows if pid in tree)
+        peak = max(peak, size)
+        time.sleep(1)
+    done = subprocess.CompletedProcess(argv, child.returncode, (root / f"{name}.out").read_text(), (root / f"{name}.err").read_text())
+    print(f"{name}: peak memory of the whole tree {peak // 1024} MB")
     (root / f"{name}.jsonl").write_text(done.stdout)
     kinds, tools = {}, []
     for line in done.stdout.splitlines():
@@ -126,6 +139,10 @@ def run(prompt, name):
             print("  event", kind, "agentId" in event, json.dumps(data)[:500])
         if kind == "tool.execution_start":
             tools.append(("sub:" if event.get("agentId") else "") + str(data.get("toolName")))
+        if kind == "assistant.message" and not event.get("agentId") and data.get("content"):
+            print("  says:", data["content"][:500].replace("\n", " "))
+        if kind == "tool.execution_complete" and kinds[kind] == 1:
+            print("  tool.execution_complete", {k: (sorted(v) if isinstance(v, dict) else type(v).__name__) for k, v in data.items()}, json.dumps(data.get("toolTelemetry"))[:300])
         if kind == "result":
             print("  result fields", sorted(event), "session same", event.get("sessionId") == session)
     print(f"{name}: exit {done.returncode}\n  events {kinds}\n  tools {tools}")
@@ -149,7 +166,17 @@ check("mail after a tool call was used", (read("word.txt") or [""])[0] == word)
 check("mail at the end was used", (read("word.txt") or [""])[-1] == late)
 check("post reached the HTTP tool", seen["post"] == ["lead"])
 check("a subagent's hook is recognizable", seen["tool_sub"] > 0)
+print("word.txt", read("word.txt"), "expected", [word, late])
+stored = {}
+for path in home.glob("session-state/**/*.jsonl"):
+    for line in path.read_text().splitlines():
+        kind = json.loads(line).get("type", "")
+        stored[kind] = stored.get(kind, 0) + 1
+        if "sandbox" in line and "sandbox" in kind:
+            print("  stored", line[:600])
+print("stored events", stored)
 (work / "word.txt").unlink(missing_ok=True)
 run("From memory, without searching any file or log: which two code words did lead send you earlier? Write them to memory.txt, one on each line.", "second")
+print("memory.txt", read("memory.txt"))
 check("the same session remembers", read("memory.txt") == [word, late])
 print("copilot home", sorted(path.name for path in home.iterdir()))

@@ -40,6 +40,17 @@ jobs:
             rm -rf ../../eight && mkdir ../../eight && cp -r src/old/. ../../eight/ && cp changes.diff ../../eight/ && cp check.py ../../eight/
             (cd ../../eight && git init -q . && python3 -I -B check.py "$c" | tail -2)
           done
+      - name: Would the checks notice the old half-gram cut-off?
+        run: |
+          cp -r src/new src/cut && sed -i 's/left\.Sign() > 0/left.Cmp(exact.Ratio(5, 10000)) > 0/' src/cut/stock/stock.go
+          (cd src/cut && go build -o ../../bin/cut/ ./cmd/... && diff ../new/stock/stock.go stock/stock.go || true)
+          rm -rf ../../two && mkdir ../../two && cp -r src/old ../../two/a && cp -r src/cut ../../two/b
+          (cd ../../two && git diff --no-index --binary a b | sed 's|a/a/|a/|g; s|b/b/|b/|g; s|a/b/|a/|g' > changes.diff) || true
+          for c in builds whole-pence same-output rounding closing; do
+            rm -rf ../../eight && mkdir ../../eight && cp -r src/old/. ../../eight/ && cp ../../two/changes.diff check.py ../../eight/
+            (cd ../../eight && git init -q . && python3 -I -B check.py "$c" 2>&1 | tail -2)
+          done
+          printf 'D;A;Saffron;2011-01-01;10;2000.00;GBP\nC;A;10.0004\n' | bin/cut/stock 2011-12-31
       - name: The two recorded runs, with their seeds
         run: |
           DUMP=run-a.jsonl bin/model -show 0 "$PWD/bin/new" 3000 7 || true
@@ -52,7 +63,7 @@ jobs:
       - name: More of the same kinds, new seeds
         run: |
           for s in 2024 31337; do DUMP=more-$s.jsonl bin/model -show 0 "$PWD/bin/new" 20000 $s || true; done
-          python3 analyse.py more-*.jsonl | grep -v '^      \|^   ' | sed 's/^-- random [0-9]*, seed [0-9]*: //' | sort | uniq -c
+          python3 analyse.py more-*.jsonl | grep '^###\|in all$\|^   Counting\|^   The old\|!!'
       - name: Beyond, with other generators
         if: always()
-        run: python3 hunt.py 12000 1; python3 limits.py
+        run: python3 hunt.py 12000 2; python3 limits.py

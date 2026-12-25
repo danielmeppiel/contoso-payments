@@ -1,7 +1,7 @@
 """Sorts every difference between the new program and the second model by its cause."""
 import itertools, json, re, sys
-from collections import defaultdict
-from common import program, checker, model
+from collections import Counter, defaultdict
+from common import program, checker, model, tidy_checker
 
 TINY = r"\+?1e-(?:400|999999999)"
 FIELDS = {  # what a tiny number stands in: a pattern whose match becomes a plain 0
@@ -45,9 +45,14 @@ for (cmd, cause), found in sorted(groups.items(), key=str):
         old = program("old", c["cmd"], c["args"], c["in"])
         got = program("new", c["cmd"], c["args"], c["in"])
         assert got == c["got"]
-        asis, whole = (checker(w, c["cmd"], c["args"], c["in"])[0] for w in ("as is", "full"))
+        whole = tidy_checker(c["cmd"], c["args"], c["in"])
+        c["verdict"] = "the new program" if whole == got else "the model" if whole == c["want"] else "nobody"
+        if c["verdict"] == "nobody":
+            print("   !! nobody:", whole[:60] if whole.startswith("NO ANSWER") else lines(whole, got)[:3])
         same = lambda t: "new" if t == got else "model" if t == c["want"] else t.split("\n")[0] if t.startswith("NO ANSWER") else "neither"
-        print(f"-- {c['name']}: checker as is = {same(asis)}; checker with all digits = {same(whole)}; old = {same(old)}")
+        print(f"-- {c['name']}: exact calculation, all digits = {same(whole)}; old = {same(old)}")
         print("   " + c["in"].replace("\n", "\\n")[:900])
         for a, b in lines(c["want"], got)[:4]:
             print(f"      model {a!r}\n      new   {b!r}")
+    print("   Counting every digit, the factory's exact calculation agrees with:", dict(Counter(c["verdict"] for c in found)))
+    print("   The old program printed the same as:", dict(Counter("the new program" if program("old", c["cmd"], c["args"], c["in"]) == c["got"] else "the model" if program("old", c["cmd"], c["args"], c["in"]) == c["want"] else "neither (it rounds nothing)" for c in found)))

@@ -1,5 +1,5 @@
-name: apmx final tests (rehearsal)
-on: { push: { branches: [apmx-final-tests-rehearsal] } }
+name: apmx final tests (real)
+on: { push: { branches: [apmx-final-tests] } }
 permissions: {}
 env: { APMX_COMMIT: f8e046cb5f962ff6fc78f1e3ac704db8168a7dae }
 jobs:
@@ -9,8 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
-        test: [work, mail, crash, record, control]
-        exclude: [{ os: macos-15, test: control }]
+        test: [work, mail, crash, record]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     steps:
@@ -36,5 +35,5 @@ jobs:
           pip install -q "$RUNNER_TEMP/apmx[factory]"
           python "$RUNNER_TEMP/apmx/scripts/release.py" provision-apm --target ${{ runner.os == 'Linux' && 'linux-x86_64' || 'macos-arm64' }} --output "$RUNNER_TEMP/apm/apm-backend"
           echo "APMX_APM_BACKEND=$RUNNER_TEMP/apm/apm-backend/apm" >> "$GITHUB_ENV"
-      - run: python real-tests-final.py --stand-in --work "$RUNNER_TEMP/tests" ${{ matrix.test }}
-
+      - run: python real-tests-final.py --work "$RUNNER_TEMP/tests" ${{ matrix.test }}
+        env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}" }

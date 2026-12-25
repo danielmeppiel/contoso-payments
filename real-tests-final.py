@@ -18,8 +18,11 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import secrets
+import shutil
+import signal
 import sqlite3
 import subprocess
 import threading
@@ -262,9 +265,51 @@ go build ./... && go test ./... && git add slug.go && git commit -qm Slug"""
 
     def run_crash(self) -> None:
         if self.rehearsal:
-            self.stand_in([("create", {"path": str(self.work / "first.txt"), "file_text": "one\n"}), shell("sh tools/wait.sh"), ("create", {"path": str(self.work / "second.txt"), "file_text": "two\n"}), "Done."], [])
-        super().run_crash()
+            again = lambda text: shell("sh tools/wait.sh")
+            self.stand_in([("create", {"path": str(self.work / "first.txt"), "file_text": "one\n"}), shell("sh tools/wait.sh"), again, ("create", {"path": str(self.work / "second.txt"), "file_text": "two\n"}), "Done."], [])
+        self.factory("both", base.CRASH, "from pathlib import Path\nassert Path('first.txt').read_text().split() == ['one']\nassert Path('second.txt').read_text().split() == ['two']\n")
+        (self.shop / "tools/wait.sh").write_text(base.WAIT)
+        self.repository()
+        child = self.start("./factory")
+        self.until("the waiting shell", lambda: (self.work / "waiting").exists(), child, 600)
+        before = self.last()
+        child.kill()
+        child.wait(30)
+        os.kill(before["agent"]["pid"], signal.SIGKILL)
+        say("killed APMX and the agent with kill -9 while a command ran")
+        time.sleep(3)
+        self.expect("the uncommitted file is still there", "first.txt" in self.git(self.work, "status", "--porcelain") and not (self.work / "second.txt").exists())
+        child = self.start("./factory")
+        # Copilot can outlive its launcher. The command may end only when the new agent is there.
+        self.until("the new agent", lambda: (self.last().get("agent") or {}).get("pid") not in (None, before["agent"]["pid"]), child, 300)
+        (self.work / "go-on").touch()
+        child.wait(1800)
+        self.expect(f"the same command ended with 0: {child.returncode}", child.returncode == 0)
+        self.explain()
+        after = self.last()
+        self.session(before["session"])
+        self.expect("base and worktree are the same", after["work"] == before["work"])
+        self.expect("the change holds the work of both runs", self.git(self.work, "diff", "--name-only", "main", "HEAD").split() == ["first.txt", "second.txt"])
         self.common(goes_on=True)
+
+    def run_control(self) -> None:
+        """Rehearsal only: without the exclusion, does Copilot's list show any of the eight?"""
+        tools = self.root / "bin"
+        tools.mkdir()
+        (tools / "copilot").write_text(f"""#!/bin/bash
+given=(); for word in "$@"; do case "$word" in --excluded-tools=*) ;; *) given+=("$word");; esac; done
+exec "{shutil.which("copilot")}" "${{given[@]}}"
+""")
+        (tools / "copilot").chmod(0o755)
+        self.env["PATH"] = f"{tools}{os.pathsep}{self.env['PATH']}"
+        self.stand_in([shell("echo hello > hello.txt"), "Done."], [])
+        self.factory("any", "Create hello.txt.", "raise SystemExit(0)\n")
+        self.repository()
+        child = self.start("./factory")
+        child.wait(900)
+        self.expect(f"apmx ended with 0: {child.returncode}", child.returncode == 0)
+        lists = [{tool["name"] for tool in event["data"]["tools"]} for event in self.events() if event.get("type") == "session.tool_baseline"]
+        self.expect(f"without the exclusion Copilot's list names some of the eight: {sorted(set().union(*lists) & set(EIGHT))}", lists and set().union(*lists) & set(EIGHT))
 
     def run_mail(self) -> None:
         self.factory("both", MAIL, "from pathlib import Path\nassert Path('word.txt').read_text().strip()\nassert Path('colour.txt').read_text().strip()\n")
@@ -324,10 +369,12 @@ go build ./... && go test ./... && git add slug.go && git commit -qm Slug"""
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("test", choices=("work", "mail", "crash", "record"))
+    parser.add_argument("test", choices=("work", "mail", "crash", "record", "control"))
     parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--stand-in", action="store_true")
     given = parser.parse_args()
+    if given.test == "control" and not given.stand_in:
+        parser.error("the control is for the rehearsal only")
     say(f"{given.test}: " + ("REHEARSAL with a scripted model; it proves nothing about a real one" if given.stand_in else "with the real model"))
     test = Test(given.work.resolve() / given.test)
     test.rehearsal, test.outside = given.stand_in, []

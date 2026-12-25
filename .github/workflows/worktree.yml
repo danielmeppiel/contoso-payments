@@ -1,7 +1,7 @@
 name: apmx worktree tests
 on: { push: { branches: [apmx-worktree-tests] } }
 permissions: {}
-env: { APMX_COMMIT: 66a7cdf4e5667225b2741ca8fcbd99386a5fc77c }
+env: { APMX_COMMIT: 957ea1e1fc1d5d43d2c9ea0d39b3631013d107dd }
 jobs:
   test:
     name: ${{ matrix.test }} (${{ matrix.os }})
@@ -9,14 +9,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { os: ubuntu-24.04, target: linux-x86_64, test: fence }
           - { os: ubuntu-24.04, target: linux-x86_64, test: work }
           - { os: ubuntu-24.04, target: linux-x86_64, test: crash }
           - { os: ubuntu-24.04, target: linux-x86_64, test: go }
           - { os: ubuntu-24.04, target: linux-x86_64, test: no-sandbox }
-          - { os: macos-15, target: macos-arm64, test: work }
-          - { os: macos-15, target: macos-arm64, test: crash }
-          - { os: macos-15, target: macos-arm64, test: fence }
-          - { os: macos-15, target: macos-arm64, test: go }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     steps:

@@ -65,7 +65,8 @@ def gate(name, base, head, expected):
     assert code == expected, f"expected {expected}"
 
 
-line = "made-up line number {} of file {}, about oranges and lemons in crates\n"
+# The run's number, so that an earlier run's signatures are about other files.
+line = "made-up line number {} of file {}, about oranges and lemons in crates, " + os.environ["GITHUB_RUN_ID"] + "\n"
 place = lambda n: repo / f"src/part{n // 1000:03}/group{n % 1000 // 50:02}/module_{n:06}.txt"
 step = files // changed
 what = sys.argv[1]

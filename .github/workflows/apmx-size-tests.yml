@@ -8,10 +8,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: before-small, commit: 0baafc652a18526fd665d4a42aec0b5b1da21115, profile: "no", files: 9000, changed: 1000, mib: 2.5 }
-          - { label: after-small, commit: ee34da008bf58e175a3c90c40f7e1c30f1393746, profile: "no", files: 9000, changed: 1000, mib: 2.5 }
-          - { label: after-large, commit: ee34da008bf58e175a3c90c40f7e1c30f1393746, profile: "no", files: 100000, changed: 20000, mib: 50 }
-          - { label: after-profile, commit: ee34da008bf58e175a3c90c40f7e1c30f1393746, profile: "yes", files: 20000, changed: 4000, mib: 10 }
+          - { label: after-small, commit: b84b6ef34a39cf85026e4a46733fceabc4131213, profile: "no", files: 9000, changed: 1000, mib: 2.5 }
+          - { label: after-large, commit: b84b6ef34a39cf85026e4a46733fceabc4131213, profile: "no", files: 100000, changed: 20000, mib: 50 }
+          - { label: after-triple, commit: b84b6ef34a39cf85026e4a46733fceabc4131213, profile: "no", files: 300000, changed: 60000, mib: 150 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

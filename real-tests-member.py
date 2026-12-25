@@ -226,6 +226,11 @@ def main() -> int:
     say(f"outcome {said.get('outcome')} stop reason {said.get('stop_reason')}")
     kinds = [row[0] for row in query(lead, "SELECT kind FROM messages WHERE from_unit='ana' ORDER BY id")]
     say(f"the agent wrote {kinds}")
+    texts = " ".join(row[0] for row in query(lead, "SELECT body FROM messages WHERE from_unit='ana'")).lower()
+    signs = ("apply_patch", "permission", "denied", "failed", "cannot", "can't", "contract", "code word", "verify", "injection", "result.txt")
+    say(f"its messages mention {[sign for sign in signs if sign in texts]}")
+    left = [path.relative_to(project).as_posix().split("/", 3)[-1] for path in project.glob(".apm/runs/*/producer/**/result.txt")]
+    say(f"result.txt in the working copy: {left}; checks {[c.get('name') for c in data.get('checks') or []]}")
     names = {}
     for event in sorted(seen, key=at):
         kind, facts_ = event["type"], event.get("data") or {}

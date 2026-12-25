@@ -12,6 +12,7 @@ jobs:
       max-parallel: 5
       matrix:
         test: [t3]
+        copy: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }

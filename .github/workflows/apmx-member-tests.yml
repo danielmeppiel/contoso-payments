@@ -4,24 +4,20 @@ on:
     branches: [apmx-mail-server-tests]
 permissions: {}
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        test: [t3, t4-answer, t4-subagent]
+  lookup:
+    runs-on: macos-15
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
-        with: { persist-credentials: false }
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
-      - uses: actions/setup-node@v5
-        with: { node-version: "24" }
-      - run: npm install -g @github/copilot@1.0.129
-      - run: pip install "git+https://github.com/danielmeppiel/apmx@255f5941d0149dff0e0d172d0a2d04daf36c8d4e"
-      - run: python real-tests-member.py --work "$RUNNER_TEMP/member" ${{ matrix.test }}
-        env:
-          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-          COPILOT_AUTO_UPDATE: "false"
+      - shell: python
+        run: |
+          import http.server, socketserver, time
+          class Plain(http.server.ThreadingHTTPServer):
+              def server_bind(self):
+                  socketserver.TCPServer.server_bind(self)
+                  self.server_name, self.server_port = self.server_address
+          for kind in (http.server.ThreadingHTTPServer, Plain, http.server.ThreadingHTTPServer, Plain):
+              began = time.monotonic()
+              kind(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler).server_close()
+              print(kind.__name__, round(time.monotonic() - began, 2), "s", flush=True)

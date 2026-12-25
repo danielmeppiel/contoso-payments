@@ -1,0 +1,31 @@
+name: session search
+on: { push: { branches: [milestone/session-search] } }
+permissions: {}
+jobs:
+  look:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - run: npm install -g --no-fund --no-audit @github/copilot@1.0.129 && copilot --version
+      - run: |
+          P="$HOME/Library/Caches/copilot/pkg/darwin-arm64/1.0.129"
+          ls -la "$P/prebuilds/darwin-arm64" | sed 's/^/LOOK /'
+          find "$(npm root -g)/@github" -name '*.stamp.json' | sed 's/^/LOOK npm /'
+          for t in "" config environment; do copilot help $t 2>&1 | grep -i -B1 -A3 "session.*\(store\|search\|sync\|cloud\|remote\)\|\(store\|search\|sync\).*session\|chronicle\|tools" | sed "s/^/LOOK help $t: /"; done
+          grep -oiE '"[^"]{0,220}(session store|session search|session_store|sessionstore|chronicle|cross-session|cloud session|past sessions|session history|session sync)[^"]{0,220}"' "$P/changelog.json" | sort -u | sed 's/^/LOOK log /'
+          grep -oE '(sessionS(ync|tore|earch)[A-Za-z]*|COPILOT_[A-Z_]*(SESSION|SYNC|STORE|OFFLINE|EXCLUDE|TOOLS)[A-Z_]*|session_store[a-z_]*)' "$P/app.js" "$P/cli-main.js" "$P/schemas/"*.json -h | sort | uniq -c | sort -rn | head -60 | sed 's/^/LOOK key /'
+  ask:
+    runs-on: macos-15
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "as-apmx", settings: "{}", flags: "" }
+          - { name: "excluded", settings: "{}", flags: "--excluded-tools=session_store_sql" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: npm install -g --no-fund --no-audit @github/copilot@1.0.129
+      - env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}", N: "${{ matrix.name }}", S: "${{ matrix.settings }}", F: "${{ matrix.flags }}" }
+        run: python3 ask.py "$N" "$S" "$F"

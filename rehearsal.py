@@ -105,7 +105,7 @@ def main() -> int:
             say("lead sends finance's new rule")
         if time.monotonic() > began + 3300:
             say("FAIL too long, stopped")
-            os.kill(member, signal.SIGINT)
+            os.killpg(member, signal.SIGINT)
             break
         time.sleep(1)
     ended = [body for (body,) in query(lead, "SELECT body FROM messages WHERE from_unit='apmx:api' ORDER BY id")]
@@ -149,6 +149,20 @@ def main() -> int:
     for inbox in (lead, api / "inbox.db"):
         for sender, kind, moment in query(inbox, "SELECT from_unit, kind, ts FROM messages ORDER BY id"):
             say(f"  mail {time.strftime('%H:%M:%S', time.gmtime(moment))} {sender} {kind}")
+    # Copilot's session record must be complete, or a search in it proves nothing.
+    posted = len(query(lead, "SELECT id FROM messages WHERE from_unit='api'"))
+    started = sum(
+        path.read_text(errors="replace").count("Tool started")
+        for path in api.glob("base/.apm/runs/*/transcript.log")
+    )
+    recorded = posts = 0
+    for path in api.glob("copilot/session-state/*/events.jsonl"):
+        for line in path.read_text().splitlines():
+            event = json.loads(line)
+            if event.get("type") == "tool.execution_start" and not event.get("agentId"):
+                recorded += 1
+                posts += "post" in str((event.get("data") or {}).get("toolName"))
+    say(f"record: {posts} of {posted} messages; {recorded} main calls, APMX saw {started} start")
     sessions, words, tools = set(), {}, {}
     for path in api.glob("copilot/session-state/**/events.jsonl"):
         sessions.add(path.parent.name)

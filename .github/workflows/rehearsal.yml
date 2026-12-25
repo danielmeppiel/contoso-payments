@@ -17,12 +17,14 @@ jobs:
       - name: Prepare
         run: |
           printf '#!/bin/bash\nexec "$@"\n' > "$HOME/guard.sh"
-          bash mac/prepare.sh "$HOME/run" 957ea1e1fc1d5d43d2c9ea0d39b3631013d107dd 73ef680212d31ac8be0f65d2ac1b9debf6ca23de milestone/legacy "$HOME/guard.sh"
+          bash mac/prepare.sh "$HOME/run" 85f56641f502515ae68c8e86c7ed91dc028c4659 164d01c0fa29ef330d892b34576ae8bc5e2f125d milestone/base "$HOME/guard.sh"
       - name: Without a token file nothing starts
         run: |
-          echo x > "$HOME/run/team/members/api/member.md"
-          if bash mac/start-member.sh "$HOME/run"; then exit 1; fi
-          rm "$HOME/run/team/members/api/member.md"; test ! -e "$HOME/run/member.pid"
+          page="$HOME/run/team/members/api/member.md"
+          printf -- '---\nname: api\nmanager: lead\ninboxes:\n  lead: %s\n---\nYou are api.\n' "$HOME/run/team/inbox.db" > "$page"
+          bash mac/start-member.sh "$HOME/run" | tee said.txt || true
+          grep -F "There is no token file. Nothing was started." said.txt
+          rm "$page"; test ! -e "$HOME/run/started"
       - name: Save the token where only this user can read it
         env: { TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}" }
         run: umask 077; printf '%s' "$TOKEN" > "$HOME/.apmx-run-token"

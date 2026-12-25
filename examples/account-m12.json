@@ -1,0 +1,4 @@
+{"account": "M12", "customer": "Miller & Sons, Dover", "date": "2011-05-31", "opening": 730,
+ "entries": [{"date": "2011-05-03", "text": "Invoice 1041", "amount": 259.25},
+             {"date": "2011-05-12", "text": "Your cheque, thank you", "amount": -365}],
+ "overdue": [{"number": "1017", "due": "2011-05-01", "amount": 365}]}

@@ -1,0 +1,10 @@
+# Which factories may deliver here. A person approved this fingerprint.
+factories:
+  allow:
+    - "danielmeppiel/contoso-payments/pence-factory#73ef680212d31ac8be0f65d2ac1b9debf6ca23de@sha256:DEFINITION"
+  require_signed: true
+  signers:
+    - workflow: danielmeppiel/apmx/.github/workflows/run.yml
+      workflow_sha: 2dae26d14ae4edac0a91e54447a6b913e9a3668e
+      repo: danielmeppiel/contoso-payments
+  enforcement: block

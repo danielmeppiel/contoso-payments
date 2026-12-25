@@ -1,0 +1,7 @@
+{"number": "1041", "date": "2011-05-03", "account": "M12", "customer": "Miller & Sons, Dover",
+ "agent": "Jones", "currency": "EUR", "paid": "50",
+ "items": [{"code": "ROPE12", "quantity": 40},
+           {"code": "OIL", "quantity": 4, "discount": 10},
+           {"code": "CHART", "quantity": 2},
+           {"name": "Deck lamp, second hand", "quantity": 1, "price": "42.00", "tax": "S"}],
+ "returned": [{"line": 3, "quantity": 1}]}

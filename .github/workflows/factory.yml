@@ -1,0 +1,18 @@
+name: factory
+# GitHub repeats the approved checks on one branch and signs what passed.
+# No agent runs here. Start it on the branch that the change should go to:
+#   gh workflow run factory.yml --ref milestone/legacy -f branch=milestone/api
+on:
+  workflow_dispatch:
+    inputs:
+      branch: { description: Branch with the work of a member, required: true, type: string }
+permissions: {}
+jobs:
+  factory:
+    uses: danielmeppiel/apmx/.github/workflows/run.yml@2dae26d14ae4edac0a91e54447a6b913e9a3668e
+    permissions: { contents: read, id-token: write, attestations: write }
+    with:
+      factory: danielmeppiel/contoso-payments/pence-factory#73ef680212d31ac8be0f65d2ac1b9debf6ca23de
+      branch: ${{ inputs.branch }}
+      apmx-version: source
+      apmx-ref: 2dae26d14ae4edac0a91e54447a6b913e9a3668e

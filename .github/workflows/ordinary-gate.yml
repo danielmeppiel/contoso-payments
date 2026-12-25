@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { ref: "${{ github.event.pull_request.head.sha }}", fetch-depth: 0, persist-credentials: false }
       - uses: actions/checkout@v5
-        with: { repository: danielmeppiel/apmx, ref: f8e046cb5f962ff6fc78f1e3ac704db8168a7dae, path: .apmx-source, persist-credentials: false }
+        with: { repository: danielmeppiel/apmx, ref: 2bd235f2dd9e4c5e5d8bba8196ae5776c216aae2, path: .apmx-source, persist-credentials: false }
       - uses: ./.apmx-source/.github/actions/setup-from-source
         with: { path: .apmx-source }
       - run: apmx audit

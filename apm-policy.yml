@@ -1,0 +1,9 @@
+# Written by an agent for a test, not approved by a person. No fingerprint is listed yet.
+factories:
+  allow: []
+  require_signed: true
+  signers:
+    - workflow: danielmeppiel/apmx/.github/workflows/run.yml
+      workflow_sha: f8e046cb5f962ff6fc78f1e3ac704db8168a7dae
+      repo: danielmeppiel/contoso-payments
+  enforcement: block

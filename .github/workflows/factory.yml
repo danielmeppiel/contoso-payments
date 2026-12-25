@@ -1,0 +1,15 @@
+name: ordinary run
+# The agent itself runs on GitHub, called like an outside user calls it.
+on: { workflow_dispatch: {} }
+permissions: {}
+jobs:
+  run:
+    uses: danielmeppiel/apmx/.github/workflows/run.yml@f8e046cb5f962ff6fc78f1e3ac704db8168a7dae
+    permissions: { contents: read, id-token: write, attestations: write }
+    with:
+      factory: danielmeppiel/contoso-payments/slug-factory#090356491a1e5972cd6afe77b82ad6bb532704fa
+      workspace: "."
+      model: ""
+      attest: true
+    secrets:
+      agent-token: ${{ secrets.COPILOT_GITHUB_TOKEN }}

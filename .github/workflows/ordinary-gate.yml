@@ -1,0 +1,17 @@
+name: ordinary gate
+on:
+  pull_request: { types: [opened, synchronize, reopened, edited], branches: [ordinary/base] }
+permissions: { contents: read, attestations: read }
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ github.event.pull_request.head.sha }}", fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v5
+        with: { repository: danielmeppiel/apmx, ref: f8e046cb5f962ff6fc78f1e3ac704db8168a7dae, path: .apmx-source, persist-credentials: false }
+      - uses: ./.apmx-source/.github/actions/setup-from-source
+        with: { path: .apmx-source }
+      - run: apmx audit
+        env: { GH_TOKEN: "${{ github.token }}" }

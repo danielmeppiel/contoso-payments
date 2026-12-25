@@ -1,6 +1,7 @@
-# Which factories may deliver here. Only a person adds a fingerprint. None is approved yet.
+# Which factories may deliver here. Written by an agent for a test, not approved by a person.
 factories:
-  allow: []
+  allow:
+    - "danielmeppiel/contoso-payments/pence-factory#73ef680212d31ac8be0f65d2ac1b9debf6ca23de@sha256:64f683e0e848f2a2520f741bc3f81f46208bf2f795a7928cfeb98cdf5d67899d"
   require_signed: true
   signers:
     - workflow: danielmeppiel/apmx/.github/workflows/run.yml

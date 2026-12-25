@@ -23,10 +23,12 @@ https://*)
   npm install --no-fund --no-audit --registry "$COPILOT" --cache "$RUN/tmp/npm" --prefix "$RUN/copilot-cli" @github/copilot@1.0.128 ;;
 *)
   grep -q '"version": "1.0.129"' "$COPILOT/package.json" || { echo "This is not Copilot 1.0.129."; exit 2; }
-  mkdir -p "$RUN/copilot-cli/node_modules/.bin" && cp -R "$COPILOT" "$RUN/copilot-cli/node_modules/copilot"
-  printf '#!/bin/bash\nexec node "%s" "$@"\n' "$RUN/copilot-cli/node_modules/copilot/index.js" > "$RUN/copilot-cli/node_modules/.bin/copilot"
+  mkdir -p "$RUN/copilot-cli/node_modules/.bin" "$RUN/copilot-cli/node_modules/copilot"
+  # Only the program's own files, not the mark that the updater leaves.
+  (cd "$COPILOT" && tar -cf - --exclude ./.extraction-complete .) | tar -xf - -C "$RUN/copilot-cli/node_modules/copilot"
+  printf '#!/bin/bash\n# No agent of this run may search past sessions or code on GitHub: both would pass the network rule.\nexec node "%s" --excluded-tools=session_store_sql,lexical_code_search,semantic_code_search "$@"\n' "$RUN/copilot-cli/node_modules/copilot/index.js" > "$RUN/copilot-cli/node_modules/.bin/copilot"
   chmod 755 "$RUN/copilot-cli/node_modules/.bin/copilot"
-  (cd "$RUN/copilot-cli/node_modules/copilot" && find . -type f ! -name '.extraction-complete' ! -name '*.stamp.json' -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256) > "$RUN/copilot-files.txt"
+  (cd "$RUN/copilot-cli/node_modules/copilot" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256) > "$RUN/copilot-files.txt"
   echo "Copilot files: $(shasum -a 256 < "$RUN/copilot-files.txt" | cut -c1-64), $(wc -l < "$RUN/copilot-files.txt") files"
   ;;
 esac

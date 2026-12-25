@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 80
     strategy:
       fail-fast: false
-      matrix: { copilot: ["1.0.129 from its updater", "1.0.128 from npm"] }
+      matrix: { copilot: ["1.0.129 from its updater"] }
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }

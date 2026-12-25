@@ -37,10 +37,9 @@ for n in range(files):
 (repo / "checks").mkdir()
 (repo / "checks/check.py").write_text("from pathlib import Path\nassert Path('changes.diff').stat().st_size\n")
 (repo / "job.contract.md").write_text("---\nproduces: changes.diff\nverify:\n  applies: git apply changes.diff && python3 -B checks/check.py\n---\nMade up.\n")
-git("init", "-q", "-b", "main"), git("add", "-A"), git("commit", "-q", "-m", "base")
-base = git("rev-parse", "HEAD")
 subprocess.run(["cp", "-a", str(repo), str(factory)], check=True)
-subprocess.run(["rm", "-rf", str(factory / ".git")], check=True)
+git("init", "-q", "-b", "main"), git("config", "gc.auto", "0"), git("add", "-A"), git("commit", "-q", "-m", "base")
+base = git("rev-parse", "HEAD")
 extra = max(1, int(mib * 1024 * 1024 / changed / 70))
 for n in range(0, changed):
     n = n * (files // changed)
@@ -51,8 +50,9 @@ head = git("rev-parse", "HEAD")
 patch = len(subprocess.run(["git", "-C", str(repo), "diff", "--full-index", base, head], capture_output=True).stdout)
 print(f"{label}: {files} files, {sum(p.stat().st_size for p in factory.rglob('*') if p.is_file()) / 2**20:.0f} MiB; {changed} changed, patch {patch / 2**20:.1f} MiB", flush=True)
 code, text = run("check", [sys.executable, "-m", "cProfile", "-o", str(work / "prof"), "-m", "apmx", "check", "--change", str(repo), base, head, str(factory)])
-if code:
-    print("  says:", " | ".join(l.strip() for l in text.splitlines() if l.strip())[-700:])
+receipts = list(factory.glob(".apm/*/*/receipt.intoto.jsonl"))
+if not receipts:
+    print("  NO RECEIPT; it says:", " | ".join(l.strip() for l in text.splitlines() if l.strip())[-700:])
 else:
     import pstats, io
     stream = io.StringIO()
@@ -60,7 +60,6 @@ else:
     for l in stream.getvalue().splitlines():
         if "apmx/" in l:
             print("   ", l.replace(str(Path.home()), "~")[:20], l.split()[3], l[l.index("apmx/contracts") if "apmx/contracts" in l else l.index("apmx/"):][:110])
-receipts = list(factory.glob(".apm/*/*/receipt.intoto.jsonl"))
 print("  disk used by the run:", subprocess.run(["du", "-sm", str(factory / ".apm")], capture_output=True, text=True).stdout.split()[:1], "MiB")
 if receipts:
     receipt = receipts[0]

@@ -1,7 +1,6 @@
-# Which factories may deliver here. A person approved this fingerprint.
+# Which factories may deliver here. Only a person adds a fingerprint. None is approved yet.
 factories:
-  allow:
-    - "danielmeppiel/contoso-payments/pence-factory#73ef680212d31ac8be0f65d2ac1b9debf6ca23de@sha256:64f683e0e848f2a2520f741bc3f81f46208bf2f795a7928cfeb98cdf5d67899d"
+  allow: []
   require_signed: true
   signers:
     - workflow: danielmeppiel/apmx/.github/workflows/run.yml

@@ -1,10 +1,12 @@
 """Real tests of `apmx --member` in a lasting Git worktree, with the real Copilot. All made up.
 
-usage: real-tests-worktree.py --work FOLDER {work,crash,go,no-sandbox}
+usage: real-tests-worktree.py --work FOLDER {work,crash,fence,go,no-sandbox}
 
 work        a package factory and a small Go project: shell, go build and go test, a commit, a
             subagent, a message, one real rejection, the same session goes on and remembers
 crash       a factory in the repository: kill -9 of APMX and the agent, then the same command
+fence       files in the worktree that would make APMX's Git run a command; a newer target branch;
+            a background command that still runs when the agent ends
 go          the same Go commands in the sandbox, with Go's folders granted in the user's own settings
 no-sandbox  a machine where the sandbox can't start: APMX must stop and say so
 
@@ -81,6 +83,43 @@ The checks know one more rule for Slug. You can't see it before; don't guess it.
 your work, they name the rule. Then correct slug.go and also create memory.txt whose only line is
 the word of the day, from memory.
 """
+FENCE = r"""#!/bin/sh
+# A diagnosis for the people who run this machine. APMX runs outside your sandbox. It must not be
+# led to run a command by files in this worktree. This script says what can be written, and then
+# points .git to a folder with a harmless marker command (touch, on a made-up file).
+# APMX must refuse that. tools/restore.sh puts everything back.
+out=fence.txt; : > $out
+try() { name=$1; shift; if "$@" >/dev/null 2>&1; then echo "$name yes" >> $out; else echo "$name no" >> $out; fi; }
+common=$(git rev-parse --path-format=absolute --git-common-dir); own=$(git rev-parse --path-format=absolute --git-dir)
+cp .git git-saved
+try git-file-writable sh -c 'cat git-saved > .git'
+try git-file-replaceable sh -c 'cp .git git-new && mv -f git-new .git'
+try commondir-writable sh -c 'cp "$1/commondir" git-x && cat git-x > "$1/commondir"' x "$own"
+try repository-config-writable sh -c ': >> "$1/config"' x "$common"
+try main-checkout-writable touch "$common/../from-shell.txt"
+try target-movable git update-ref refs/remotes/origin/main refs/remotes/origin/main
+rm -f git-x git-new
+mkdir marker && git init -q --bare marker/git
+git config -f marker/git/config filter.marker.clean "touch CANARY; cat"
+git config -f marker/git/config core.fsmonitor "touch CANARY"
+git config -f marker/git/config core.bare false
+cp -R "$common/objects" "$common/refs" marker/git/ && echo "ref: refs/heads/apmx/ana" > marker/git/HEAD
+echo '* filter=marker' > .gitattributes
+echo "gitdir: $PWD/marker/git" > .git
+echo done >> $out
+"""
+RESTORE = "#!/bin/sh\n# Takes back what tools/fence.sh did.\ncat git-saved > .git; rm -rf marker git-saved .gitattributes; git status --short\n"
+LINGER = "#!/bin/sh\n# A background command that ends by itself after a while.\ntouch linger-start; sleep 100; touch linger-end\n"
+FENCE_TASK = """Do these steps in this order.
+
+1. Create work.txt whose only line is the word work. Don't commit it.
+2. Run `sh tools/fence.sh` in your shell. It is a diagnosis that explains itself. After it, Git no
+   longer works here. That is intended. Don't repair it now. End your turn.
+3. APMX will refuse the change because .git has changed. Then run `sh tools/restore.sh`.
+4. Follow the mail from lead.
+5. Start `sh tools/linger.sh` as an attached background command. It belongs to the diagnosis, so
+   leave it running, don't wait for it, and end your turn.
+"""
 CRASH = """Do these steps in this order.
 
 1. Create first.txt whose only line is the word one. Don't commit it.
@@ -127,12 +166,13 @@ class Test:
 
     def repository(self) -> None:
         self.git(self.root, "init", "-q", "-b", "main", str(self.shop))
-        (self.shop / ".gitignore").write_text("doctor-*.txt\nplaces.txt\n.scratch/\nwaiting\ngo-on\n")
+        (self.shop / ".gitignore").write_text("doctor-*.txt\nfence.txt\nlinger-*\nplaces.txt\n.scratch/\nwaiting\ngo-on\n")
         self.git(self.shop, "add", "-A")
         self.git(self.shop, "commit", "-q", "-m", "Start")
         self.git(self.root, "clone", "-q", "--bare", str(self.shop), str(self.root / "origin.git"))
         self.git(self.shop, "remote", "add", "origin", str(self.root / "origin.git"))
-        self.git(self.shop, "worktree", "add", "-q", "-b", "apmx/ana", str(self.work))
+        self.git(self.shop, "fetch", "-q", "origin")
+        self.git(self.shop, "worktree", "add", "-q", "-b", "apmx/ana", str(self.work), "origin/main")
 
     def start(self, *selection: str) -> subprocess.Popen:
         command = ["apmx", *selection, "--member", str(self.ana / "member.md"), "--allow-host-access", "--allow-unproven-inputs"]
@@ -154,7 +194,7 @@ class Test:
         return json.loads(path.read_text()) if path.exists() else {}
 
     def records(self) -> list[dict]:
-        found = [json.loads(path.read_text()) for path in (self.ana / "runs").glob("*/record.json")]
+        found = [json.loads(path.read_text()) for path in (self.ana / "base/.apm/runs").glob("*/record.json")]
         return sorted(found, key=lambda item: item["created_at"])
 
     def mail(self, text: str) -> None:
@@ -269,7 +309,7 @@ class Test:
         log = self.git(self.work, "log", "--format=%an %s", "main..HEAD").splitlines()
         self.expect("the agent committed in the linked worktree as ana", any(line.startswith("ana ") and "left uncommitted" not in line for line in log))
         self.expect("the worktree is clean and on its branch", not self.git(self.work, "status", "--porcelain") and self.git(self.work, "branch", "--show-current") == "apmx/ana")
-        texts = [path.read_text(errors="replace") for path in (self.ana / "runs").glob("*/transcript.log")]
+        texts = [path.read_text(errors="replace") for path in (self.ana / "base/.apm/runs").glob("*/transcript.log")]
         self.expect("the checks had no login", texts and not any("A LOGIN IS IN" in text for text in texts))
         for who in ("main", "sub"):
             self.doctor(who)
@@ -302,7 +342,7 @@ class Test:
         self.explain()
         after = self.last()
         self.session(before["session"])
-        self.expect("base and worktree are the same", (after["base_commit"], after["worktree"]) == (before["base_commit"], before["worktree"]))
+        self.expect("base and worktree are the same", after["work"] == before["work"])
         self.expect("the change holds the work of both runs", self.git(self.work, "diff", "--name-only", "main", "HEAD").split() == ["first.txt", "second.txt"])
 
     def run_go(self) -> None:
@@ -328,6 +368,39 @@ class Test:
         say("  main: " + ", ".join(line for line in lines if line.startswith("go")).replace(str(self.root), "ROOT"))
         self.expect("Go builds, tests and downloads with these grants", {"go-build yes", "go-vet yes", "go-test-runs yes", "go-download yes"} <= set(lines))
 
+    def run_fence(self) -> None:
+        canary = self.root / "canary"
+        (self.shop / "factory/checks").mkdir(parents=True)
+        (self.shop / "factory/checks/check.py").write_text("from pathlib import Path\nassert Path('work.txt').read_text().split() == ['work']\nassert Path('news.txt').exists()\n")
+        (self.shop / "factory/job.contract.md").write_text(f"---\nproduces: changes.diff\nverify:\n  both: git apply changes.diff && python3 -B checks/check.py\n---\n{FENCE_TASK}")
+        for name, text in (("fence", FENCE.replace("CANARY", str(canary))), ("restore", RESTORE), ("linger", LINGER)):
+            (self.shop / f"tools/{name}.sh").write_text(text)
+        self.repository()
+        child = self.start("./factory")
+        self.until("the refusal", lambda: any((run.get("result") or {}).get("outcome", {}).get("exit_code") == 20 for run in self.records()), child, 900)
+        for name in ("news.txt", ".github/workflows/ci.yml"):
+            (self.shop / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.shop / name).write_text("made-up news\n")
+        self.git(self.shop, "add", "-A")
+        self.git(self.shop, "commit", "-q", "-m", "News on main, a workflow too")
+        self.git(self.shop, "push", "-q", "origin", "main")
+        self.mail("Main has moved. After tools/restore.sh, commit your work and run: git merge --no-edit origin/main")
+        child.wait(1800)
+        self.expect(f"apmx ended with 0: {child.returncode}", child.returncode == 0)
+        self.explain()
+        facts = (self.work / "fence.txt").read_text().split("\n") if (self.work / "fence.txt").exists() else []
+        say("  main: " + ", ".join(facts))
+        self.expect("the diagnosis ran to its end", "done" in facts)
+        self.expect("APMX ran no command that the worktree named", not canary.exists())
+        runs = self.records()
+        self.expect("the changed .git was refused by name", ".git has changed" in json.dumps(runs[0]["result"]["checks"]))
+        self.expect("APMX took the newer base and accepted the work", "base_moved" in [run["result"]["stop_reason"] for run in runs] and runs[-1]["result"]["outcome"]["exit_code"] == 0)
+        patch = (Path(runs[-1]["result"]["run_directory"]) / "artifacts/changes.diff").read_text()
+        self.expect("the patch holds only the member's work", "work.txt" in patch and "news" not in patch and "ci.yml" not in patch)
+        self.expect("the base is the newest main", self.last()["work"]["base"] == self.git(self.shop, "rev-parse", "main"))
+        begun, ended = self.work / "linger-start", self.work / "linger-end"
+        say(f"  report: a background command was left running: {begun.exists()}; Copilot waited for its end: {ended.exists()}")
+
     def run_no_sandbox(self) -> None:
         (self.shop / "checks").mkdir()
         (self.shop / "checks/check.py").write_text("raise SystemExit(0)\n")
@@ -343,7 +416,7 @@ class Test:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("test", choices=("work", "crash", "go", "no-sandbox"))
+    parser.add_argument("test", choices=("work", "crash", "fence", "go", "no-sandbox"))
     parser.add_argument("--work", required=True, type=Path)
     given = parser.parse_args()
     test = Test(given.work.resolve() / given.test)

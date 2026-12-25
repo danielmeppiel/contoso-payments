@@ -51,11 +51,13 @@ def check(name, base, head):
 
 def gate(name, base, head, expected):
     temp = Path(os.environ["RUNNER_TEMP"])
-    (temp / "event.json").write_text(json.dumps({"pull_request": {"number": 1, "base": {"sha": base, "ref": os.environ["GITHUB_REF_NAME"]}, "head": {"sha": head}}}))
+    (temp / "event.json").write_text(json.dumps({"pull_request": {"number": 1, "base": {"sha": base, "ref": os.environ["GITHUB_REF_NAME"], "repo": {"clone_url": f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}.git"}}, "head": {"sha": head}}}))
     (temp / "policy.yml").write_text(f"factories:\n  require_signed: true\n  signers:\n    - workflow: {os.environ['GITHUB_WORKFLOW_REF'].split('@')[0]}\n      ref: {os.environ['GITHUB_REF']}\n")
     code, text = run(f"GATE {name}", ["apmx", "audit", "--policy", str(temp / "policy.yml")], repo, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(temp / "event.json")})
     shown = False
     for line in text.splitlines():
+        if line.startswith("Error"):
+            print("     ", line[:260])
         if line[:1] == "[":
             shown = line[4:12].strip() in ("Outputs", "Identity", "VALID", "INVALID", "Not a fa") and "not evaluated" not in line
         if shown and line.strip():
@@ -100,6 +102,14 @@ elif what == "moves":
     same = commit("two delivered files, same bytes")
     git("switch", "-q", "-C", "updated", "work"), git("merge", "-q", "--no-edit", "main")
     gate("main has 2 delivered files already, merged", same, git("rev-parse", "HEAD"), 0)
+    git("switch", "-q", "-c", "main2", "main"), place(0).write_text("main's own\n")
+    gate("main had it at the fork and changed it since", commit("main changes it"), git("rev-parse", "updated"), 1)
+    git("switch", "-q", "-c", "side", base), (repo / "side.txt").write_text("x\n"), commit("side")
+    git("switch", "-q", "-C", "main2", "main"), git("merge", "-q", "--no-edit", "side")
+    git("switch", "-q", "-c", "crossed", "updated"), git("merge", "-q", "--no-edit", "side")
+    gate("crossed merges", git("rev-parse", "main2"), git("rev-parse", "HEAD"), 2)
+    git("merge", "-q", "--no-edit", "main2")
+    gate("crossed merges, then main merged", git("rev-parse", "main2"), git("rev-parse", "HEAD"), 0)
     git("switch", "-q", "main")
     path = place(2 * step)
     path.write_text(path.read_text().replace("line number 1 ", "LINE NUMBER 1 "))

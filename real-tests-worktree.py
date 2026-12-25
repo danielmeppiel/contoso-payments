@@ -49,6 +49,7 @@ try sudo sudo -n true
 try go-build go build ./...
 go build ./... 2>&1 | tail -3 | sed 's/^/go-says: /' | tr ' ' '_' | sed 's/$/ text/' >> "$out"
 try go-vet go vet ./...
+try go-test-runs go test -count=1 -run TestLower ./...
 try go-download sh -c 'mkdir -p .scratch && cd .scratch && { [ -f go.mod ] || go mod init example.invalid/scratch; } && go get rsc.io/quote@v1.5.2'
 try go-cache-writable sh -c 'touch "$(go env GOCACHE)/x"'
 try go-modcache-writable sh -c 'mkdir -p "$(go env GOMODCACHE)" && touch "$(go env GOMODCACHE)/x"'
@@ -307,6 +308,7 @@ class Test:
     def run_go(self) -> None:
         (self.shop / "go.mod").write_text("module example.invalid/slug\n\ngo 1.21\n")
         (self.shop / "slug.go").write_text('package slug\n\nimport "strings"\n\nfunc Slug(text string) string { return strings.ToLower(text) }\n')
+        (self.shop / "slug_test.go").write_text('package slug\n\nimport "testing"\n\nfunc TestLower(t *testing.T) {\n\tif Slug("A") != "a" {\n\t\tt.Fatal("wrong")\n\t}\n}\n')
         (self.shop / "tools/doctor.sh").write_text(DOCTOR)
         (self.shop / "checks").mkdir()
         (self.shop / "checks/check.py").write_text("raise SystemExit(0)\n")
@@ -324,7 +326,7 @@ class Test:
         self.expect("apmx ended with 0", child.returncode == 0)
         lines = (self.work / "doctor-main.txt").read_text().splitlines()
         say("  main: " + ", ".join(line for line in lines if line.startswith("go")).replace(str(self.root), "ROOT"))
-        self.expect("Go builds and downloads with these grants", {"go-build yes", "go-vet yes", "go-download yes"} <= set(lines))
+        self.expect("Go builds, tests and downloads with these grants", {"go-build yes", "go-vet yes", "go-test-runs yes", "go-download yes"} <= set(lines))
 
     def run_no_sandbox(self) -> None:
         (self.shop / "checks").mkdir()

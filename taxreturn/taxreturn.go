@@ -3,7 +3,6 @@ package taxreturn
 
 import (
 	"fmt"
-	"math"
 	"time"
 
 	"harbour/ledger"
@@ -39,10 +38,13 @@ func Make(rows []ledger.Row, quarter string) Return {
 	return r
 }
 
-// pounds is for the boxes without pence: the form says to round down. The little
-// extra is there because 1,200 came out as 1,199 once.
+// pounds is for the boxes without pence: the form says to round down, also below 0.
 func pounds(a money.Amount) string {
-	return fmt.Sprintf("%.0f.00", math.Floor(float64(a)+0.0001))
+	whole := a / money.Pound
+	if a%money.Pound < 0 {
+		whole--
+	}
+	return fmt.Sprintf("%d.00", int64(whole))
 }
 
 // Print fills in the form.
@@ -53,7 +55,7 @@ func Print(r Return, quarter string) string {
 	}
 	row(1, "Tax due on sales", r.SalesTax.String())
 	row(4, "Tax reclaimed on purchases", r.PurchaseTax.String())
-	if net := r.SalesTax - r.PurchaseTax; net < 0 && !net.Zero() {
+	if net := r.SalesTax - r.PurchaseTax; net < 0 {
 		row(5, "To be repaid to us", (-net).String())
 	} else {
 		row(5, "To pay", net.String())

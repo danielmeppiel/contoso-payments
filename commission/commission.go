@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"harbour/exact"
 	"harbour/ledger"
 	"harbour/money"
 )
@@ -13,26 +14,27 @@ import (
 // steps: percent on the part of the month's sales up to a limit. The last has none.
 var steps = []struct {
 	upTo    money.Amount
-	percent float64
+	percent int64
 }{
-	{5000, 3},
-	{20000, 4},
+	{5000 * money.Pound, 3},
+	{20000 * money.Pound, 4},
 	{0, 5},
 }
 
 // On is the commission on an agent's net sales of a month. If more came back than
-// was sold, the agent pays back at the lowest step.
+// was sold, the agent pays back at the lowest step. All steps are rounded together.
 func On(sales money.Amount) money.Amount {
-	var sum, below money.Amount
+	var sum exact.Number
+	var below money.Amount
 	for _, s := range steps {
 		if s.upTo == 0 || sales <= s.upTo {
-			sum += (sales - below).Times(s.percent / 100)
+			sum = sum.Plus((sales - below).Exact().Percent(exact.Of(s.percent)))
 			break
 		}
-		sum += (s.upTo - below).Times(s.percent / 100)
+		sum = sum.Plus((s.upTo - below).Exact().Percent(exact.Of(s.percent)))
 		below = s.upTo
 	}
-	return sum
+	return money.Round(sum)
 }
 
 // Print lists the agents for a month like 2011-05. Sales without an agent are the house's.

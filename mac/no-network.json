@@ -1,7 +1,7 @@
 {
   "sandbox": {
     "userPolicy": {
-      "network": { "allowOutbound": false, "allowLocalNetwork": true }
+      "network": { "allowedHosts": ["127.0.0.1", "localhost"], "allowLocalNetwork": true }
     }
   }
 }

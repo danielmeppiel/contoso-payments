@@ -7,6 +7,9 @@ jobs:
   rehearsal:
     runs-on: macos-15
     timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix: { copilot: ["1.0.129 from its updater", "1.0.128 from npm"] }
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
@@ -15,9 +18,13 @@ jobs:
       - uses: actions/setup-go@v6
         with: { go-version: "1.26", cache: false }
       - name: Prepare
+        env: { COPILOT: "${{ matrix.copilot }}" }
         run: |
           printf '#!/bin/bash\nexec "$@"\n' > "$HOME/guard.sh"
-          bash mac/prepare.sh "$HOME/run" 85f56641f502515ae68c8e86c7ed91dc028c4659 164d01c0fa29ef330d892b34576ae8bc5e2f125d milestone/base "$HOME/guard.sh"
+          if [ "$COPILOT" = "1.0.128 from npm" ]; then from=https://registry.npmjs.org/; else
+            npm install -g --no-fund --no-audit @github/copilot@1.0.129 && COPILOT_AUTO_UPDATE=false copilot --version
+            from="$HOME/Library/Caches/copilot/pkg/darwin-arm64/1.0.129"; fi
+          bash mac/prepare.sh "$HOME/run" 85f56641f502515ae68c8e86c7ed91dc028c4659 164d01c0fa29ef330d892b34576ae8bc5e2f125d milestone/base "$HOME/guard.sh" "$from"
       - name: The member's shell gets no network
         run: mkdir -p "$HOME/run/home/.copilot" && cp mac/no-network.json "$HOME/run/home/.copilot/settings.json"
       - name: Without a token file nothing starts

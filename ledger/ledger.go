@@ -12,7 +12,12 @@ import (
 
 // plain has no separators and a comma as the decimal sign: accounting's import wants that.
 func plain(a money.Amount) string {
-	return strings.Replace(fmt.Sprintf("%.2f", float64(a)), ".", ",", 1)
+	negative, pounds, pence := a.Parts()
+	sign := ""
+	if negative {
+		sign = "-"
+	}
+	return fmt.Sprintf("%s%d,%02d", sign, pounds, pence)
 }
 
 // Entry writes number;net;tax;gross;refunds.

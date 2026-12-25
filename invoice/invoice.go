@@ -2,6 +2,10 @@
 package invoice
 
 import (
+	"errors"
+	"fmt"
+	"math/big"
+
 	"harbour/discount"
 	"harbour/money"
 	"harbour/tax"
@@ -39,20 +43,41 @@ type Invoice struct {
 	Net, Tax, Gross money.Amount
 }
 
-// Make works out an invoice.
+// Make works out an invoice. Each line's net amount is worked out exactly and rounded
+// to a whole penny; its tax comes from the rounded net and is rounded too. Totals add
+// up the rounded lines.
 func Make(o Order) (Invoice, error) {
 	inv := Invoice{Order: o}
 	for _, it := range o.Items {
-		price, err := money.Parse(it.Price)
+		price, err := money.Exact(it.Price)
 		if err != nil {
 			return inv, err
 		}
-		net := discount.Volume(discount.Percent(price.Times(it.Quantity), it.Discount))
+		exact := new(big.Rat).Mul(price, money.Decimal(it.Quantity))
+		net, err := money.Round(discount.VolumeExact(discount.PercentExact(exact, it.Discount)))
+		if err != nil {
+			return inv, fmt.Errorf("%s: %v", it.Name, err)
+		}
 		line := Line{Name: it.Name, Quantity: it.Quantity, Net: net, Tax: tax.On(net, it.Tax)}
 		inv.Lines = append(inv.Lines, line)
-		inv.Net += line.Net
-		inv.Tax += line.Tax
+		if inv.Net, err = add(inv.Net, line.Net); err != nil {
+			return inv, err
+		}
+		if inv.Tax, err = add(inv.Tax, line.Tax); err != nil {
+			return inv, err
+		}
 	}
-	inv.Gross = inv.Net + inv.Tax
-	return inv, nil
+	var err error
+	inv.Gross, err = add(inv.Net, inv.Tax)
+	return inv, err
+}
+
+var errRange = errors.New("total out of range")
+
+func add(a, b money.Amount) (money.Amount, error) {
+	c := a + b
+	if (b > 0 && c < a) || (b < 0 && c > a) {
+		return 0, errRange
+	}
+	return c, nil
 }

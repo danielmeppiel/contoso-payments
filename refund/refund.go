@@ -21,7 +21,7 @@ func For(inv invoice.Invoice) ([]Line, money.Amount) {
 			continue
 		}
 		l := inv.Lines[n-1]
-		back := (l.Net + l.Tax).Times(-1)
+		back := -(l.Net + l.Tax)
 		lines = append(lines, Line{Name: l.Name, Amount: back})
 		total += back
 	}

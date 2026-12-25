@@ -18,6 +18,8 @@ jobs:
         run: |
           printf '#!/bin/bash\nexec "$@"\n' > "$HOME/guard.sh"
           bash mac/prepare.sh "$HOME/run" 85f56641f502515ae68c8e86c7ed91dc028c4659 164d01c0fa29ef330d892b34576ae8bc5e2f125d milestone/base "$HOME/guard.sh"
+      - name: The member's shell gets no network
+        run: mkdir -p "$HOME/run/home/.copilot" && cp mac/no-network.json "$HOME/run/home/.copilot/settings.json"
       - name: Without a token file nothing starts
         run: |
           page="$HOME/run/team/members/api/member.md"
@@ -30,6 +32,6 @@ jobs:
         run: umask 077; printf '%s' "$TOKEN" > "$HOME/.apmx-run-token"
       - name: Rehearse
         run: python3 rehearsal.py --run "$HOME/run"
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: work, path: "~/run/work.bundle", if-no-files-found: ignore }
+      - name: The rule reached Copilot's settings
+        if: always()
+        run: python3 -c "import json,os;print('RULE', json.load(open(os.path.expanduser('~/run/team/members/api/copilot/settings.json')))['sandbox']['userPolicy']['network'])"

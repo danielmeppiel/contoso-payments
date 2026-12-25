@@ -1,0 +1,7 @@
+{
+  "sandbox": {
+    "userPolicy": {
+      "network": { "allowOutbound": false, "allowLocalNetwork": true }
+    }
+  }
+}

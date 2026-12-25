@@ -8,11 +8,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: after-small, commit: b84b6ef34a39cf85026e4a46733fceabc4131213, profile: "no", files: 9000, changed: 1000, mib: 2.5 }
-          - { label: after-large, commit: b84b6ef34a39cf85026e4a46733fceabc4131213, profile: "no", files: 100000, changed: 20000, mib: 50 }
-          - { label: after-triple, commit: b84b6ef34a39cf85026e4a46733fceabc4131213, profile: "no", files: 300000, changed: 60000, mib: 150 }
+          - { label: signed-small, files: 9000, changed: 1000, mib: 2.5 }
+          - { label: signed-large, files: 100000, changed: 20000, mib: 50 }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions: { contents: read, id-token: write, attestations: write }
+    env: { GH_TOKEN: "${{ github.token }}", PROFILE: "no" }
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
@@ -20,7 +21,40 @@ jobs:
         with: { python-version: "3.12" }
       - run: |
           git clone -q https://github.com/danielmeppiel/apmx.git "$RUNNER_TEMP/apmx"
-          git -C "$RUNNER_TEMP/apmx" checkout -q ${{ matrix.commit }}
+          git -C "$RUNNER_TEMP/apmx" checkout -q 812ea05b55f879f402bfb0446520779eb21f9aae
           pip install -q "$RUNNER_TEMP/apmx[factory]"
-      - run: python size.py "$RUNNER_TEMP/size" ${{ matrix.files }} ${{ matrix.changed }} ${{ matrix.mib }} ${{ matrix.label }}
-        env: { APMX_SOURCE: "${{ runner.temp }}/apmx", PROFILE: "${{ matrix.profile }}" }
+      - id: check
+        run: env -u GH_TOKEN python size.py "$RUNNER_TEMP/size" ${{ matrix.files }} ${{ matrix.changed }} ${{ matrix.mib }} ${{ matrix.label }}
+      - uses: danielmeppiel/apmx/.github/actions/attest@812ea05b55f879f402bfb0446520779eb21f9aae
+        with:
+          receipt: ${{ steps.check.outputs.receipt }}
+          repository: ${{ steps.check.outputs.repository }}
+          base: ${{ steps.check.outputs.base }}
+          head: ${{ steps.check.outputs.head }}
+      - name: The gate accepts it, and refuses it with one byte more
+        env: { REPO: "${{ steps.check.outputs.repository }}", BASE: "${{ steps.check.outputs.base }}", HEAD: "${{ steps.check.outputs.head }}" }
+        run: |
+          python gate.py "$REPO" "$BASE" "$HEAD" ${{ matrix.label }} 0
+          echo >> "$REPO/src/part000/group00/module_000000.txt"
+          git -C "$REPO" -c user.name=x -c user.email=x@example.invalid commit -qam edit
+          python gate.py "$REPO" "$BASE" "$(git -C "$REPO" rev-parse HEAD)" "${{ matrix.label }}, edited," 1
+  hostile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions: { contents: read, attestations: read }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: |
+          git clone -q https://github.com/danielmeppiel/apmx.git "$RUNNER_TEMP/apmx"
+          git -C "$RUNNER_TEMP/apmx" checkout -q 812ea05b55f879f402bfb0446520779eb21f9aae
+          pip install -q "$RUNNER_TEMP/apmx[factory]"
+          for size in "1000 1" "1000000 100"; do
+            set -- $size
+            python hostile.py "$RUNNER_TEMP/h$1" $1 $2 "$RUNNER_TEMP/commits"
+            read base head < "$RUNNER_TEMP/commits"
+            python gate.py "$RUNNER_TEMP/h$1" $base $head "hostile, $1 files," 1
+          done

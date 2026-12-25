@@ -40,6 +40,7 @@ for n in range(files):
 subprocess.run(["cp", "-a", str(repo), str(factory)], check=True)
 git("init", "-q", "-b", "main"), git("config", "gc.auto", "0"), git("add", "-A"), git("commit", "-q", "-m", "base")
 base = git("rev-parse", "HEAD")
+env.update(APMX_BASE_REPOSITORY="made/up", APMX_BASE_COMMIT=base)
 extra = max(1, int(mib * 1024 * 1024 / changed / 70))
 for n in range(0, changed):
     n = n * (files // changed)
@@ -64,22 +65,9 @@ elif profile:
             print("   ", part[0], part[1], part[3], part[5].split("site-packages/")[-1][-100:])
 print("  disk used by the run:", subprocess.run(["du", "-sm", str(factory / ".apm")], capture_output=True, text=True).stdout.split()[:1], "MiB")
 if receipts:
-    receipt = receipts[0]
-    source = Path(os.environ["APMX_SOURCE"])
-    sys.path.insert(0, str(source / ".github/actions/attest"))
-    import predicate
-    document = predicate.bundle_predicate(receipt)
-    size = len(json.dumps(document, sort_keys=True))
-    subjects = predicate._checksums(document["lines"][0]["subject"], "")
-    print(f"  receipt {receipt.stat().st_size / 2**20:.1f} MiB; to sign: {size / 2**20:.1f} MiB predicate (GitHub: 16), {subjects.count(chr(10))} subjects (GitHub: 1024), list {len(subjects) / 2**20:.2f} MiB (GitHub: 0.5)")
-    run("audit-offline", ["apmx", "audit", str(receipt), "--offline"])
-    (work / "gate.py").write_text(f"""
-import sys
-from pathlib import Path
-from apmx.audit import change, verifier
-c = change.Change.load(Path({str(repo)!r}), change.PullRequest({base!r}, {head!r}, 1))
-receipt, failure = verifier.inspect(Path({str(receipt)!r}))
-print(failure, change.bind(c, "", receipt)[:2])
-""")
-    code, text = run("gate-binding", [sys.executable, str(work / "gate.py")])
-    print("  says:", text.strip()[-300:])
+    print(f"  receipt {receipts[0].stat().st_size / 1024:.0f} KiB")
+    run("audit-offline", ["apmx", "audit", str(receipts[0]), "--offline"])
+    code, text = run("signer-compares-with-git", ["apmx", "audit", str(receipts[0]), "--offline", "--change", str(repo), base, head, ""])
+    print("   ", next((l for l in text.splitlines() if "Outputs" in l), "?")[:150])
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        out.write(f"receipt={receipts[0]}\nrepository={repo}\nbase={base}\nhead={head}\n")

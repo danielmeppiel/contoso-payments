@@ -9,10 +9,8 @@ on:
 permissions: {}
 jobs:
   factory:
-    uses: danielmeppiel/apmx/.github/workflows/run.yml@2dae26d14ae4edac0a91e54447a6b913e9a3668e
+    uses: danielmeppiel/apmx/.github/workflows/run.yml@1b4e183681b54dca2aa51c79dfce5af60e2a7d45
     permissions: { contents: read, id-token: write, attestations: write }
     with:
       factory: danielmeppiel/contoso-payments/pence-factory#73ef680212d31ac8be0f65d2ac1b9debf6ca23de
       branch: ${{ inputs.branch }}
-      apmx-version: source
-      apmx-ref: 2dae26d14ae4edac0a91e54447a6b913e9a3668e

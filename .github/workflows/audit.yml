@@ -3,6 +3,7 @@ name: apmx audit
 # this file from the default branch, so that a pull request can't change it.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     branches: [milestone/legacy]
 permissions: { contents: read, attestations: read }
 jobs:
@@ -12,7 +13,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { ref: "${{ github.event.pull_request.head.sha }}", fetch-depth: 0, persist-credentials: false }
       - uses: actions/checkout@v5
-        with: { repository: danielmeppiel/apmx, ref: 2dae26d14ae4edac0a91e54447a6b913e9a3668e, path: .apmx-source, persist-credentials: false }
+        with: { repository: danielmeppiel/apmx, ref: 1b4e183681b54dca2aa51c79dfce5af60e2a7d45, path: .apmx-source, persist-credentials: false }
       - uses: ./.apmx-source/.github/actions/setup-from-source
         with: { path: .apmx-source }
       - run: apmx audit

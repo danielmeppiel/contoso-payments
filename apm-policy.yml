@@ -5,6 +5,6 @@ factories:
   require_signed: true
   signers:
     - workflow: danielmeppiel/apmx/.github/workflows/run.yml
-      workflow_sha: 1b4e183681b54dca2aa51c79dfce5af60e2a7d45
+      workflow_sha: 3dce13fe6d8598ec3cf33dd31b07bac23c823d55
       repo: danielmeppiel/contoso-payments
   enforcement: block

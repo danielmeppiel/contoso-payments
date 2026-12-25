@@ -6,11 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       branch: { description: Branch with the work of a member, required: true, type: string }
+      version: { description: Commit of the factory, required: true, type: string }
 permissions: {}
 jobs:
   factory:
-    uses: danielmeppiel/apmx/.github/workflows/run.yml@1b4e183681b54dca2aa51c79dfce5af60e2a7d45
+    uses: danielmeppiel/apmx/.github/workflows/run.yml@3dce13fe6d8598ec3cf33dd31b07bac23c823d55
     permissions: { contents: read, id-token: write, attestations: write }
     with:
-      factory: danielmeppiel/contoso-payments/pence-factory#73ef680212d31ac8be0f65d2ac1b9debf6ca23de
+      factory: danielmeppiel/contoso-payments/pence-factory#${{ inputs.version }}
       branch: ${{ inputs.branch }}

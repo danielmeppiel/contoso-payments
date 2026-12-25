@@ -69,6 +69,7 @@ def untidy_number(x):
     text = str(x).strip().replace(",", "").replace("£", "").replace("_", "")
     minus = text.startswith("(")
     text = text.strip("()")
+    text = re.sub(r"(?i)e-0*[1-9]\d{4,}$", "e-5000", text)  # Fraction would work for days on 1e-999999999
     n = Fraction(float.fromhex(text)) if "0x" in text.lower() else Fraction(text)
     return -n if minus else n
 

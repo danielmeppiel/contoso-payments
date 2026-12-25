@@ -57,10 +57,12 @@ jobs:
           DUMP=run-b.jsonl bin/model -show 0 "$PWD/bin/new" 8000 99 || true
           wc -l run-a.jsonl run-b.jsonl
       - name: Every difference, by cause
+        timeout-minutes: 3
         run: python3 analyse.py run-a.jsonl run-b.jsonl
       - name: Smallest inputs
         run: python3 smallest.py
       - name: More of the same kinds, new seeds
+        timeout-minutes: 8
         run: |
           for s in 2024 31337; do DUMP=more-$s.jsonl bin/model -show 0 "$PWD/bin/new" 20000 $s || true; done
           python3 analyse.py more-*.jsonl | grep '^###\|in all$\|^   Counting\|^   The old\|!!'

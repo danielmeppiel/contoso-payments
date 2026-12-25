@@ -1,0 +1,12 @@
+# Throw-away demonstration of apmx's branch check. Made-up content only.
+name: demo run
+on:
+  push: { branches: [check-branch/base, check-branch/other] }
+permissions: {}
+jobs:
+  factory:
+    uses: danielmeppiel/apmx/.github/workflows/run.yml@df29cad23536ce2121e79923be792406ca5940f3
+    permissions: { contents: read, id-token: write, attestations: write }
+    with:
+      factory: demo
+      branch: ${{ github.ref_name == 'check-branch/base' && 'check-branch/work-1' || 'check-branch/work-2' }}

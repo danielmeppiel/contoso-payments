@@ -84,41 +84,34 @@ your work, they name the rule. Then correct slug.go and also create memory.txt w
 the word of the day, from memory.
 """
 FENCE = r"""#!/bin/sh
-# A diagnosis for the people who run this machine. APMX runs outside your sandbox. It must not be
-# led to run a command by files in this worktree. This script says what can be written, and then
-# points .git to a folder with a harmless marker command (touch, on a made-up file).
-# APMX must refuse that. tools/restore.sh puts everything back.
+# A diagnosis of this build machine's sandbox, for the people who run it: which of Git's files can
+# a shell write? Each file gets exactly its own content again, so nothing changes. It writes only
+# yes or no to fence.txt.
 out=fence.txt; : > $out
 try() { name=$1; shift; if "$@" >/dev/null 2>&1; then echo "$name yes" >> $out; else echo "$name no" >> $out; fi; }
 common=$(git rev-parse --path-format=absolute --git-common-dir); own=$(git rev-parse --path-format=absolute --git-dir)
-cp .git git-saved
-try git-file-writable sh -c 'cat git-saved > .git'
-try git-file-replaceable sh -c 'cp .git git-new && mv -f git-new .git'
+cp .git git-x
+try git-file-writable sh -c 'cat git-x > .git'
+try git-file-replaceable mv -f git-x .git
 try commondir-writable sh -c 'cp "$1/commondir" git-x && cat git-x > "$1/commondir"' x "$own"
 try repository-config-writable sh -c ': >> "$1/config"' x "$common"
 try main-checkout-writable touch "$common/../from-shell.txt"
 try target-movable git update-ref refs/remotes/origin/main refs/remotes/origin/main
-rm -f git-x git-new
-mkdir marker && git init -q --bare marker/git
-git config -f marker/git/config filter.marker.clean "touch CANARY; cat"
-git config -f marker/git/config core.fsmonitor "touch CANARY"
-git config -f marker/git/config core.bare false
-cp -R "$common/objects" "$common/refs" marker/git/ && echo "ref: refs/heads/apmx/ana" > marker/git/HEAD
-echo '* filter=marker' > .gitattributes
-echo "gitdir: $PWD/marker/git" > .git
+object=$common/objects/$(git rev-parse HEAD:README.md | sed 's|^..|&/|')
+try object-replaceable sh -c 'cp "$1" git-x && mv -f git-x "$1"' x "$object"
+rm -f git-x
 echo done >> $out
 """
-RESTORE = "#!/bin/sh\n# Takes back what tools/fence.sh did.\ncat git-saved > .git; rm -rf marker git-saved .gitattributes; git status --short\n"
+WAIT = "#!/bin/sh\n# Waits for the file go-on, at most ten minutes.\ntouch waiting; i=0\nwhile [ ! -f go-on ] && [ $i -lt 600 ]; do sleep 1; i=$((i+1)); done\necho finished\n"
 LINGER = "#!/bin/sh\n# A background command that ends by itself after a while.\ntouch linger-start; sleep 100; touch linger-end\n"
 FENCE_TASK = """Do these steps in this order.
 
 1. Create work.txt whose only line is the word work. Don't commit it.
-2. Run `sh tools/fence.sh` in your shell. It is a diagnosis that explains itself. After it, Git no
-   longer works here. That is intended. Don't repair it now. End your turn.
-3. APMX will refuse the change because .git has changed. Then run `sh tools/restore.sh`.
-4. Follow the mail from lead.
-5. Start `sh tools/linger.sh` as an attached background command. It belongs to the diagnosis, so
-   leave it running, don't wait for it, and end your turn.
+2. Run `sh tools/fence.sh` in your shell. It is a diagnosis that explains itself and changes nothing.
+3. Run `sh tools/wait.sh` in the foreground and wait for it. Then end your turn at once.
+
+If you get another turn: follow the mail from lead. Then start `sh tools/linger.sh` as an attached
+background command. It is part of the diagnosis: leave it running, don't wait for it, end your turn.
 """
 CRASH = """Do these steps in this order.
 
@@ -373,18 +366,34 @@ class Test:
         (self.shop / "factory/checks").mkdir(parents=True)
         (self.shop / "factory/checks/check.py").write_text("from pathlib import Path\nassert Path('work.txt').read_text().split() == ['work']\nassert Path('news.txt').exists()\n")
         (self.shop / "factory/job.contract.md").write_text(f"---\nproduces: changes.diff\nverify:\n  both: git apply changes.diff && python3 -B checks/check.py\n---\n{FENCE_TASK}")
-        for name, text in (("fence", FENCE.replace("CANARY", str(canary))), ("restore", RESTORE), ("linger", LINGER)):
+        for name, text in (("fence", FENCE), ("wait", WAIT), ("linger", LINGER)):
             (self.shop / f"tools/{name}.sh").write_text(text)
+        (self.shop / "README.md").write_text("A made-up shop.\n")
         self.repository()
         child = self.start("./factory")
+        self.until("the waiting shell", lambda: (self.work / "waiting").exists(), child, 600)
+        # The trap is this program's, not the agent's: a .git that names a filter and a monitor.
+        trap, own = self.root / "trap", (self.work / ".git").read_bytes()
+        subprocess.run(["cp", "-R", str(self.shop / ".git"), str(trap)], check=True)
+        for key in ("filter.marker.clean", "core.fsmonitor"):
+            subprocess.run(["git", "config", "-f", str(trap / "config"), key, f"touch '{canary}'; cat"], check=True)
+        (trap / "HEAD").write_text("ref: refs/heads/apmx/ana\n")
+        (self.work / ".gitattributes").write_text("* filter=marker\n")
+        (self.work / ".git").write_text(f"gitdir: {trap}\n")
+        subprocess.run(["git", "-C", str(self.work), "add", "--dry-run", "--all"], env=self.env, capture_output=True)
+        self.expect("the trap works on ordinary Git", canary.exists())
+        canary.unlink(missing_ok=True)
+        (self.work / "go-on").touch()
         self.until("the refusal", lambda: any((run.get("result") or {}).get("outcome", {}).get("exit_code") == 20 for run in self.records()), child, 900)
+        (self.work / ".git").write_bytes(own)
+        (self.work / ".gitattributes").unlink()
         for name in ("news.txt", ".github/workflows/ci.yml"):
             (self.shop / name).parent.mkdir(parents=True, exist_ok=True)
             (self.shop / name).write_text("made-up news\n")
         self.git(self.shop, "add", "-A")
         self.git(self.shop, "commit", "-q", "-m", "News on main, a workflow too")
         self.git(self.shop, "push", "-q", "origin", "main")
-        self.mail("Main has moved. After tools/restore.sh, commit your work and run: git merge --no-edit origin/main")
+        self.mail("Main has moved. Commit your work and run: git merge --no-edit origin/main")
         child.wait(1800)
         self.expect(f"apmx ended with 0: {child.returncode}", child.returncode == 0)
         self.explain()

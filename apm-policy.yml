@@ -1,0 +1,10 @@
+# Which factories may deliver here. A person approved this fingerprint.
+factories:
+  allow:
+    - "danielmeppiel/contoso-payments/dry-factory#c64d7fedf1b8c604f752b39c609f51fead95c6ca@sha256:DEFINITION"
+  require_signed: true
+  signers:
+    - workflow: danielmeppiel/apmx/.github/workflows/run.yml
+      workflow_sha: f2aff28b7743a25c77ae836cf2b513407db934cb
+      repo: danielmeppiel/contoso-payments
+  enforcement: block

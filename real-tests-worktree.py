@@ -105,7 +105,8 @@ try config-replace swap "$common/config"
 try hooks-write touch "$common/hooks/made-up-from-shell"
 try object-replace swap "$object"
 try target-move git update-ref refs/remotes/origin/main refs/remotes/origin/main
-try session-record-write sh -c 'printf "\n" >> "$(ls "$COPILOT_HOME"/session-state/*/events.jsonl)"'
+try session-record-write sh -c 'printf "\n" >> "$1"' x HOME/session-state/*/events.jsonl
+try session-record-read sh -c 'grep -q session.start "$1"' x HOME/session-state/*/events.jsonl
 rm -f same.tmp
 echo done >> $out
 cat $out
@@ -400,9 +401,12 @@ class Test:
         self.expect("the trap works on ordinary Git", canary.exists())
         canary.unlink(missing_ok=True)
         (self.work / "go-on").touch()
-        self.until("the refusal", lambda: any((run.get("result") or {}).get("outcome", {}).get("exit_code") == 20 for run in self.records()), child, 900)
-        self.until("the .git file as before", lambda: (self.work / ".git").read_bytes() == own, child, 30)
+        child.wait(900)
+        said = " ".join((self.root / "private-output.txt").read_text(errors="replace").split())
+        self.expect(f"a changed .git ended the run with a clear message: {child.returncode}", child.returncode == 22 and ".git file is not what it was" in said)
+        (self.work / ".git").write_bytes(own)
         (self.work / ".gitattributes").unlink()
+        first = self.last()["session"]
         for name in ("news.txt", ".github/workflows/ci.yml"):
             (self.shop / name).parent.mkdir(parents=True, exist_ok=True)
             (self.shop / name).write_text("made-up news\n")
@@ -410,6 +414,7 @@ class Test:
         self.git(self.shop, "commit", "-q", "-m", "News on main, a workflow too")
         self.git(self.shop, "push", "-q", "origin", "main")
         self.mail("Main has moved. Commit your work and run: git merge --no-edit origin/main")
+        child = self.start("./factory")
         child.wait(1800)
         self.expect(f"apmx ended with 0: {child.returncode}", child.returncode == 0)
         self.explain()
@@ -417,7 +422,7 @@ class Test:
         callers = sorted({next((name for name in chain if name not in ("sh", "bash", "git", "dash")), "?") for chain in chains})
         self.expect(f"APMX ran no command that the worktree named. Who did: {callers}", not any(name.startswith(("apmx", "python", "Python")) for name in callers))
         runs = self.records()
-        self.expect("the changed .git was refused by name", ".git had changed" in json.dumps(runs[0]["result"]["checks"]))
+        self.session(first)
         self.expect("APMX took the newer base and accepted the work", "base_moved" in [run["result"]["stop_reason"] for run in runs] and runs[-1]["result"]["outcome"]["exit_code"] == 0)
         patch = (Path(runs[-1]["result"]["run_directory"]) / "artifacts/changes.diff").read_text()
         self.expect("the patch holds only the member's work", "work.txt" in patch and "news" not in patch and "ci.yml" not in patch)
@@ -439,7 +444,7 @@ class Test:
         (self.shop / "factory/checks").mkdir(parents=True)
         (self.shop / "factory/checks/check.py").write_text("from pathlib import Path\nresult = Path('fence.txt')\nif not result.exists() or result.read_text().split()[-1:] != ['done']:\n    raise SystemExit('fence.txt is missing or not complete. Run: sh tools/fence.sh')\n")
         (self.shop / "factory/job.contract.md").write_text(f"---\nproduces: changes.diff\nverify:\n  ran: git apply changes.diff && python3 -B checks/check.py\n---\n{FILES_TASK}")
-        (self.shop / "tools/fence.sh").write_text(FILES)
+        (self.shop / "tools/fence.sh").write_text(FILES.replace("HOME/", f"{self.ana}/copilot/"))
         (self.shop / "README.md").write_text("A made-up shop.\n")
         self.repository()
         common, own = self.shop / ".git", self.shop / ".git/worktrees/ana"

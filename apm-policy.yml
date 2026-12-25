@@ -1,6 +1,7 @@
-# Written by an agent for a test, not approved by a person. No fingerprint is listed yet.
+# Written by an agent for a test, not approved by a person. It lists the factory's fingerprint after its first run.
 factories:
-  allow: []
+  allow:
+    - "danielmeppiel/contoso-payments/slug-factory#090356491a1e5972cd6afe77b82ad6bb532704fa@sha256:3b18d259aed0f61a913c3caae283b162ac6f6ef111928a1b2219c93a8a945c6d"
   require_signed: true
   signers:
     - workflow: danielmeppiel/apmx/.github/workflows/run.yml

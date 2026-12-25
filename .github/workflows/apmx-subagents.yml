@@ -2,7 +2,7 @@
 # A push runs all tests except T6-long. To run fewer, name them in the head commit's
 # message: [only T5] or [only T1-control T1]. An empty commit is enough:
 #   git commit --allow-empty -m "Run T1 [only T1]"
-# Names: T5 T1-hook T1-control T1 T6-late T6-main T6-order T6-long
+# Names: T5 T1-hook T1-control T1 (or T1-1, T1-2) T6-late T6-main T6-order T6-long
 name: apmx subagents (real Copilot)
 on:
   push:
@@ -44,5 +44,4 @@ jobs:
       - name: Subagent tests
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: python real-tests-subagents/run.py --work "$RUNNER_TEMP/subagents" --select="$MESSAGE"
+        run: python real-tests-subagents/run.py --work "$RUNNER_TEMP/subagents"

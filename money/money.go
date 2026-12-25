@@ -68,7 +68,7 @@ func pence(pounds *big.Rat) *big.Int {
 	q, r := new(big.Int).QuoRem(num, den, new(big.Int))
 	if r.Sign() != 0 {
 		twice := new(big.Int).Lsh(new(big.Int).Abs(r), 1)
-		if c := twice.Cmp(den); c > 0 || (c == 0 && q.Bit(0) == 1) {
+		if c := twice.Cmp(den); c >= 0 {
 			q.Add(q, big.NewInt(int64(num.Sign())))
 		}
 	}

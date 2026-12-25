@@ -1,32 +1,33 @@
 name: milestone rehearsal
-# The real Copilot with a scripted coordinator. Not the milestone itself.
+# The real Copilot with a scripted coordinator, started by the scripts of the real run.
+# Not the milestone itself.
 on: { push: { branches: [milestone/rehearsal] } }
 permissions: {}
 jobs:
   rehearsal:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    runs-on: macos-15
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: actions/setup-node@v5
         with: { node-version: "24" }
-      - run: npm install -g --no-fund --no-audit @github/copilot@1.0.129
-      - run: |
-          sudo apt-get update -q | tail -1
-          sudo apt-get install -y -q bubblewrap slirp4netns | tail -1
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          sudo modprobe nf_conntrack; sudo chmod 666 /dev/net/tun
-      - uses: actions/checkout@v5
-        with: { repository: danielmeppiel/apmx, ref: 1de04794f85097c336f6aae00f315548e394cd34, path: .apmx-source, persist-credentials: false }
-      - uses: ./.apmx-source/.github/actions/setup-from-source
-        with: { path: .apmx-source }
-      - run: >
-          python rehearsal.py --work "$RUNNER_TEMP/rehearsal" --base milestone/base --branch milestone/api-rehearsal
-          --factory "danielmeppiel/contoso-payments/pence-factory#164d01c0fa29ef330d892b34576ae8bc5e2f125d"
-        env:
-          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-          COPILOT_AUTO_UPDATE: "false"
+      - uses: actions/setup-go@v6
+        with: { go-version: "1.26", cache: false }
+      - name: Prepare
+        run: |
+          printf '#!/bin/bash\nexec "$@"\n' > "$HOME/guard.sh"
+          bash mac/prepare.sh "$HOME/run" 957ea1e1fc1d5d43d2c9ea0d39b3631013d107dd 73ef680212d31ac8be0f65d2ac1b9debf6ca23de milestone/legacy "$HOME/guard.sh"
+      - name: Without a token file nothing starts
+        run: |
+          echo x > "$HOME/run/team/members/api/member.md"
+          if bash mac/start-member.sh "$HOME/run"; then exit 1; fi
+          rm "$HOME/run/team/members/api/member.md"; test ! -e "$HOME/run/member.pid"
+      - name: Save the token where only this user can read it
+        env: { TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}" }
+        run: umask 077; printf '%s' "$TOKEN" > "$HOME/.apmx-run-token"
+      - name: Rehearse
+        run: python3 rehearsal.py --run "$HOME/run"
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: work, path: "${{ runner.temp }}/rehearsal/work.bundle", if-no-files-found: ignore }
+        with: { name: work, path: "~/run/work.bundle", if-no-files-found: ignore }

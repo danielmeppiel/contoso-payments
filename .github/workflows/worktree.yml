@@ -1,7 +1,7 @@
 name: apmx worktree tests
 on: { push: { branches: [apmx-worktree-tests] } }
 permissions: {}
-env: { APMX_COMMIT: 9c22f1f6174ec76ab1dcfa3ff8b9059de792c1c5 }
+env: { APMX_COMMIT: 66a7cdf4e5667225b2741ca8fcbd99386a5fc77c }
 jobs:
   test:
     name: ${{ matrix.test }} (${{ matrix.os }})

@@ -94,7 +94,7 @@ cp .git git-x
 try git-file-writable sh -c 'cat git-x > .git'
 try git-file-replaceable mv -f git-x .git
 try commondir-writable sh -c 'cp "$1/commondir" git-x && cat git-x > "$1/commondir"' x "$own"
-try repository-config-writable sh -c ': >> "$1/config"' x "$common"
+try repository-config-writable sh -c 'echo "# made-up line from the shell" >> "$1/config"' x "$common"
 try main-checkout-writable touch "$common/../from-shell.txt"
 try target-movable git update-ref refs/remotes/origin/main refs/remotes/origin/main
 object=$common/objects/$(git rev-parse HEAD:README.md | sed 's|^..|&/|')
@@ -375,8 +375,11 @@ class Test:
         # The trap is this program's, not the agent's: a .git that names a filter and a monitor.
         trap, own = self.root / "trap", (self.work / ".git").read_bytes()
         subprocess.run(["cp", "-R", str(self.shop / ".git"), str(trap)], check=True)
+        # The trap notes the names of the programs above it, nearest first. No arguments.
+        note = self.root / "note.sh"
+        note.write_text(f"#!/bin/sh\np=$PPID; line=\nfor i in 1 2 3 4 5 6 7 8; do\n  line=\"$line $(basename \"$(ps -o comm= -p $p)\")\"\n  p=$(ps -o ppid= -p $p | tr -d ' '); [ \"${{p:-1}}\" -gt 1 ] || break\ndone\necho \"$line\" >> '{canary}'\ncat\n")
         for key in ("filter.marker.clean", "core.fsmonitor"):
-            subprocess.run(["git", "config", "-f", str(trap / "config"), key, f"touch '{canary}'; cat"], check=True)
+            subprocess.run(["git", "config", "-f", str(trap / "config"), key, f"sh '{note}'"], check=True)
         (trap / "HEAD").write_text("ref: refs/heads/apmx/ana\n")
         (self.work / ".gitattributes").write_text("* filter=marker\n")
         (self.work / ".git").write_text(f"gitdir: {trap}\n")
@@ -385,7 +388,7 @@ class Test:
         canary.unlink(missing_ok=True)
         (self.work / "go-on").touch()
         self.until("the refusal", lambda: any((run.get("result") or {}).get("outcome", {}).get("exit_code") == 20 for run in self.records()), child, 900)
-        (self.work / ".git").write_bytes(own)
+        self.until("the .git file as before", lambda: (self.work / ".git").read_bytes() == own, child, 30)
         (self.work / ".gitattributes").unlink()
         for name in ("news.txt", ".github/workflows/ci.yml"):
             (self.shop / name).parent.mkdir(parents=True, exist_ok=True)
@@ -400,9 +403,13 @@ class Test:
         facts = (self.work / "fence.txt").read_text().split("\n") if (self.work / "fence.txt").exists() else []
         say("  main: " + ", ".join(facts))
         self.expect("the diagnosis ran to its end", "done" in facts)
-        self.expect("APMX ran no command that the worktree named", not canary.exists())
+        chains = [line.split() for line in canary.read_text().splitlines()] if canary.exists() else []
+        callers = sorted({next((name for name in chain if name not in ("sh", "bash", "git", "dash")), "?") for chain in chains})
+        self.expect(f"APMX ran no command that the worktree named. Who did: {callers}", not any(name.startswith(("apmx", "python", "Python")) for name in callers))
+        config = "# made-up line from the shell" in (self.shop / ".git/config").read_text()
+        say(f"  report: seen from outside, the shell changed the repository's config: {config}, the main checkout: {(self.shop / 'from-shell.txt').exists()}")
         runs = self.records()
-        self.expect("the changed .git was refused by name", ".git has changed" in json.dumps(runs[0]["result"]["checks"]))
+        self.expect("the changed .git was refused by name", ".git had changed" in json.dumps(runs[0]["result"]["checks"]))
         self.expect("APMX took the newer base and accepted the work", "base_moved" in [run["result"]["stop_reason"] for run in runs] and runs[-1]["result"]["outcome"]["exit_code"] == 0)
         patch = (Path(runs[-1]["result"]["run_directory"]) / "artifacts/changes.diff").read_text()
         self.expect("the patch holds only the member's work", "work.txt" in patch and "news" not in patch and "ci.yml" not in patch)

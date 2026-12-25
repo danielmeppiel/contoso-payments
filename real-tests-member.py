@@ -233,23 +233,23 @@ def main() -> int:
     say(f"result.txt in the working copy: {left}; checks {[c.get('name') for c in data.get('checks') or []]}")
     names = {}
     for event in sorted(seen, key=at):
-        kind, facts_ = event["type"], event.get("data") or {}
-        if kind == "tool.execution_start":
+        type_, facts_ = event["type"], event.get("data") or {}
+        if type_ == "tool.execution_start":
             names[facts_.get("toolCallId")] = facts_.get("toolName")
-        if kind.startswith(("tool.execution", "assistant.turn", "session.error", "hook.start", "abort", "user.message", "assistant.message", "subagent.")):
+        if type_.startswith(("tool.execution", "assistant.turn", "session.error", "hook.start", "abort", "user.message", "assistant.message", "subagent.")):
             given_ = facts_.get("input") if isinstance(facts_.get("input"), dict) else {}
             what = facts_.get("hookType") or names.get(facts_.get("toolCallId")) or ""
             good = "" if facts_.get("success") is not False else " FAILED"
-            if kind == "hook.start":
+            if type_ == "hook.start":
                 what += f" {given_.get('toolName') or ''}"
-            if kind == "user.message":
+            if type_ == "user.message":
                 text = str(facts_.get("content"))
                 has = [sign for sign in ("Mail to you", "result.txt", "apply_patch", "CONTRACT", word) if sign in text]
                 what = f"source={facts_.get('source')} length={len(text)} holds={has}"
-            if kind == "assistant.message":
+            if type_ == "assistant.message":
                 what = f"model={facts_.get('model')} tools={[t.get('name') for t in facts_.get('toolRequests') or []]}"
             if what.strip() not in ("preToolUse", "userPromptSubmitted", "userPromptTransformed"):
-                say(f"  {at(event) - (sent_at or at(seen[0])):7.1f} s  {'sub ' if event.get('agentId') else ''}{kind} {what}{good}")
+                say(f"  {at(event) - (sent_at or at(seen[0])):7.1f} s  {'sub ' if event.get('agentId') else ''}{type_} {what}{good}")
     calls = [e for e in seen if e["type"] == "tool.execution_complete"]
     if sent_at and calls:
         for who, some in (("main agent", False), ("subagent", True)):

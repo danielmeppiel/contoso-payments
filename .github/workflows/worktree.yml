@@ -9,7 +9,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, target: linux-x86_64, test: fence }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: work }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: crash }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: go }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: no-sandbox }
+          - { os: macos-15, target: macos-arm64, test: work }
+          - { os: macos-15, target: macos-arm64, test: crash }
+          - { os: macos-15, target: macos-arm64, test: fence }
+          - { os: macos-15, target: macos-arm64, test: go }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 55
     steps:

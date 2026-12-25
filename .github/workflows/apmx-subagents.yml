@@ -1,5 +1,8 @@
 # Copy to .github/workflows/apmx-subagents.yml on the test branch.
-# A push runs the short tests. Put [long] in the commit message to run only the long one.
+# A push runs all tests except T6-long. To run fewer, name them in the head commit's
+# message: [only T5] or [only T1-control T1]. An empty commit is enough:
+#   git commit --allow-empty -m "Run T1 [only T1]"
+# Names: T5 T1-hook T1-control T1 T6-late T6-main T6-order T6-long
 name: apmx subagents (real Copilot)
 on:
   push:
@@ -10,8 +13,6 @@ jobs:
   real:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
-    env:
-      LONG: ${{ contains(github.event.head_commit.message, '[long]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -40,13 +41,8 @@ jobs:
           echo "copilot exit $rc, $(wc -c < out.txt) bytes"
           grep -o -i -E "bad credentials|unauthorized|forbidden|40[0-9]|expired|no authentication|model[^.]{0,40}not (available|supported|found)|quota|rate limit|billing|policy" out.txt | sort | uniq -c || true
           exit $rc
-      - name: T1, T5, T6
-        if: env.LONG == 'false'
+      - name: Subagent tests
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-        run: python real-tests-subagents/run.py --work "$RUNNER_TEMP/subagents"
-      - name: T6, longer than 600 s
-        if: env.LONG == 'true'
-        env:
-          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
-        run: python real-tests-subagents/run.py --work "$RUNNER_TEMP/subagents" --only long
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: python real-tests-subagents/run.py --work "$RUNNER_TEMP/subagents" --select="$MESSAGE"

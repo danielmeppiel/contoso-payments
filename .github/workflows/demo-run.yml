@@ -1,0 +1,33 @@
+# Throw-away demonstration of apmx's branch check. Made-up content only.
+name: demo run
+on:
+  push: { branches: [check-branch/base, check-branch/other, check-branch/replaced] }
+permissions: {}
+jobs:
+  factory:
+    uses: danielmeppiel/apmx/.github/workflows/run.yml@a97b0b08df8aa791c1091fbed72246f7356d4f39
+    permissions: { contents: read, id-token: write, attestations: write }
+    with:
+      factory: demo
+      branch: ${{ github.ref_name == 'check-branch/base' && 'check-branch/work-1' || 'check-branch/work-2' }}
+  replace:
+    if: github.ref_name == 'check-branch/replaced'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { actions: read }
+    steps:
+      - name: Wait for the check job's artifact
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          echo "a different file" > receipt.intoto.jsonl
+          until gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].name' | grep -qx apmx-receipt; do sleep 1; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: apmx-receipt, path: receipt.intoto.jsonl, overwrite: true }
+  tag:
+    if: github.ref_name == 'check-branch/base'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: danielmeppiel/apmx, ref: 6a07cf3f917d3d2bebe6575ffb98d511907b55d6 }
+      - name: Checking out a tag object gives its commit
+        run: test "$(git rev-parse HEAD)" = fae2067a0dc6ff07beda714015ff9e648f41ce63

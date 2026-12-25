@@ -19,6 +19,6 @@ jobs:
           sudo apt-get install -y -q bubblewrap slirp4netns | tail -1
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo modprobe nf_conntrack; sudo chmod 666 /dev/net/tun
-      - run: pip install -q "git+https://github.com/danielmeppiel/apmx@60c85d4d07b70dfd6aed3e9b9bee7d7e2e812232"
+      - run: pip install -q "git+https://github.com/danielmeppiel/apmx@e79b1427d75bfb085e7e9da5ba42ed7c38188290"
       - run: python record-member.py "$RUNNER_TEMP/record" ${{ matrix.model }}
         env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}" }

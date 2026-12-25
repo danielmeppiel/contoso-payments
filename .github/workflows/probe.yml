@@ -1,0 +1,13 @@
+name: copilot sandbox probe
+on: { push: { branches: [apmx-sandbox-probe] } }
+permissions: {}
+jobs:
+  help:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v5
+        with: { node-version: "24" }
+      - run: npm install -g --no-fund --no-audit @github/copilot@1.0.129
+      - run: for t in sandbox environment permissions config; do echo "=== $t"; copilot help $t; done; echo "=== main"; copilot --help
+      - run: which bwrap slirp4netns; sysctl kernel.apparmor_restrict_unprivileged_userns; sudo apt-get install -y -q bubblewrap slirp4netns | tail -2

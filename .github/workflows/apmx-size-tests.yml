@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: actions/checkout@v5
-        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 074229579c1987c7af728acec571fa3968785e10, path: apmx-source }
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 67ffb346c52befd53a9b135e60cc8f735adaf184, path: apmx-source }
       - uses: ./apmx-source/.github/actions/setup-from-source
         with: { path: apmx-source }
       - { id: first, run: python moves.py check }

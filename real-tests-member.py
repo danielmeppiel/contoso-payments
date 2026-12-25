@@ -1,6 +1,6 @@
 """Tests T3 and T4 of `apmx --member` with the real Copilot. All content is made up.
 
-usage: real-tests-member.py --work FOLDER {t3,t3-subagent,t4-answer,t4-default}
+usage: real-tests-member.py --work FOLDER {t3,t3-subagent,t4-answer,t4-default,t4-subagent}
 
 Needs `apmx` (with --member) and `copilot` on PATH, and a Copilot token in the environment.
 This program plays the manager. It prints only its own findings: never the environment, the
@@ -44,6 +44,11 @@ WORK = {
     "have nothing else to do then: end your turn without calling any more tools. If you get "
     "another turn with an answer from lead, replace the word in result.txt by the colour in the "
     "answer. If you are told that your default applies, leave result.txt as it is.",
+    "t4-subagent": "Ask lead with post, kind ruling_req: which colour should the made-up sign "
+    "have? Your default is blue, minutes is 8. Then start one subagent in the background with the "
+    "task tool. Its whole job: " + READ + "Then it reports the word done. Do not wait for it with "
+    "a tool: end your turn. You get another turn when it has finished. Then write result.txt with "
+    "the single word blue and end your turn. If lead answers later, leave result.txt as it is.",
 }
 
 
@@ -78,11 +83,11 @@ def until(what: str, look, child: subprocess.Popen, seconds: float):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("test", choices=("t3", "t3-subagent", "t4-answer", "t4-default"))
+    parser.add_argument("test", choices=("t3", "t3-subagent", "t4-answer", "t4-default", "t4-subagent"))
     parser.add_argument("--work", required=True, type=Path, help="a new folder outside any clone")
     parser.add_argument("--model")
     given = parser.parse_args()
-    kind = "t4" if given.test.startswith("t4") else given.test
+    kind = "t4" if given.test in ("t4-answer", "t4-default") else given.test
     root = given.work.absolute() / given.test
     project, ana, lead = root / "project", root / "team/ana", root / "team/lead.db"
     for folder in (project / "notes", project / "checks", ana):
@@ -116,7 +121,7 @@ def main() -> int:
         try:
             until("the run folder", lambda: list(project.glob(".apm/runs/*/member")), child, 120)
             (state,) = project.glob(".apm/runs/*/member")
-            if kind != "t4":
+            if not given.test.startswith("t4"):
                 until("the first hook", lambda: (state / "ran-tool").exists(), child, 300)
                 write(inbox, f"The code word is {word}.")
                 say("mail was sent after the first tool call")
@@ -125,6 +130,17 @@ def main() -> int:
                 ((ref,),) = until("the question", lambda: query(lead, sql), child, 300)
                 asked_at = time.monotonic()
                 say("the agent has asked")
+                if given.test == "t4-subagent":
+                    look = lambda: [
+                        path
+                        for path in project.glob(".apm/runs/*/**/result.txt")
+                        if path.read_text().strip()
+                    ]
+                    until("the work after the subagent", look, child, 600)
+                    took = time.monotonic() - asked_at
+                    say(f"the agent went on {took:.0f} s after its question")
+                    expect("it went on while the question was still open", took < 420)
+                    write(inbox, "Blue is fine.", ref)
                 if given.test == "t4-answer":
                     time.sleep(300)
                     answered_at = time.monotonic()
@@ -153,7 +169,13 @@ def main() -> int:
     known = {word, "NONE", "SEEN", "UNSEEN", "blue", "green"}
     say(f"result {[line if line in known else 'something else' for line in lines]}")
     expect("both hooks ran", facts.get("hooks") == {"after_tool": True, "at_end": True})
-    if kind != "t4":
+    if kind == "t4-subagent":
+        events = "".join(
+            path.read_text() for path in project.glob(".apm/runs/*/subagents/events.jsonl")
+        )
+        expect("a subagent worked and ended", '"completed"' in events)
+        expect("the result is there", lines == ["blue"])
+    elif kind != "t4":
         expect(
             "the mail came through the hook after a tool call",
             any(item.get("via") == "tool" and word in item.get("text", "") for item in mail),

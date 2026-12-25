@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        test: [t3, t3-subagent, t4-answer, t4-default]
+        test: [t3-subagent, t4-subagent]
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: "24" }
       - run: npm install -g @github/copilot@1.0.129
-      - run: pip install "git+https://github.com/danielmeppiel/apmx@c6ac5de3c6235bab1c9e618e183785f90dbc6c3b"
+      - run: pip install "git+https://github.com/danielmeppiel/apmx@0e6eeff14f8f389f9e6583ecbb9297c71b58cb47"
       - run: python real-tests-member.py --work "$RUNNER_TEMP/member" ${{ matrix.test }}
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}

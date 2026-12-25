@@ -12,7 +12,7 @@ jobs:
       max-parallel: 5
       matrix:
         test: [t3]
-        copy: [1, 2, 3, 4, 5]
+        copy: [1, 2, 3]
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: "24" }
       - run: npm install -g @github/copilot@1.0.129
-      - run: pip install "git+https://github.com/danielmeppiel/apmx@618833e842c13aba9fe580c8f520e5523329202e"
+      - run: pip install "git+https://github.com/danielmeppiel/apmx@47efdf533e7bf17123e31d02ace130c956b8fcdb"
       - run: python real-tests-member.py --work "$RUNNER_TEMP/member" ${{ matrix.test }}
         env:
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}

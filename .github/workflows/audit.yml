@@ -1,0 +1,19 @@
+name: apmx audit
+# The gate of this test. On a real main branch, use pull_request_target: it takes
+# this file from the default branch, so that a pull request can't change it.
+on:
+  pull_request:
+    branches: [milestone/base]
+permissions: { contents: read, attestations: read }
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: "${{ github.event.pull_request.head.sha }}", fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v5
+        with: { repository: danielmeppiel/apmx, ref: 2dae26d14ae4edac0a91e54447a6b913e9a3668e, path: .apmx-source, persist-credentials: false }
+      - uses: ./.apmx-source/.github/actions/setup-from-source
+        with: { path: .apmx-source }
+      - run: apmx audit
+        env: { GH_TOKEN: "${{ github.token }}" }

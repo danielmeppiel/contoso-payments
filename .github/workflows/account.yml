@@ -8,9 +8,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, target: linux-x86_64, test: member, label: main, commit: 49237bc, expect: possible, subagents: "yes" }
-          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: main, commit: 49237bc, expect: report, subagents: "yes" }
-          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: v0.8.0, commit: v0.8.0, expect: report, subagents: "no" }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: member, label: fixed, commit: 40d5f22b053e00e85aa8d98da2e92937b0d5ed39, subagent: general-purpose }
+          - { os: macos-15, target: macos-arm64, test: member, label: fixed, commit: 40d5f22b053e00e85aa8d98da2e92937b0d5ed39, subagent: general-purpose }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: general-purpose, commit: 40d5f22b053e00e85aa8d98da2e92937b0d5ed39, subagent: general-purpose }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: historian, commit: 40d5f22b053e00e85aa8d98da2e92937b0d5ed39, subagent: historian }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: v0.8.0, commit: v0.8.0, subagent: none }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
@@ -35,4 +37,4 @@ jobs:
           python "$RUNNER_TEMP/apmx/scripts/release.py" provision-apm --target ${{ matrix.target }} --output "$RUNNER_TEMP/apm/apm-backend"
           echo "APMX_APM_BACKEND=$RUNNER_TEMP/apm/apm-backend/apm" >> "$GITHUB_ENV"
       - run: python real-tests-account.py --work "$RUNNER_TEMP/tests" ${{ matrix.test }}
-        env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}", EXPECT: "${{ matrix.expect }}", SUBAGENTS: "${{ matrix.subagents }}", ALL_CALLS: "yes" }
+        env: { COPILOT_GITHUB_TOKEN: "${{ secrets.COPILOT_GITHUB_TOKEN }}", SUBAGENT: "${{ matrix.subagent }}" }

@@ -2,9 +2,9 @@
 
 usage: real-tests-account.py --work FOLDER {member,ordinary}
 
-An agent and its subagent each try to query past sessions and to search code on GitHub. The
-program reads which tools Copilot offered to the model in every request, and whether a call
-worked. It prints tool names, "possible" and "impossible". Never a result, a log or a token.
+An agent and its subagent each list the names of their tools. They call none of the tools in
+question, and the test fails if they do. The program compares their lists with Copilot's answer to
+the tool search and with its log. It prints tool names only. Never a result, a log or a token.
 """
 
 import argparse
@@ -17,20 +17,18 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-ACCOUNT = ("session_store_sql", "lexical_code_search", "semantic_code_search")
+ACCOUNT = ("session_store_sql", "lexical_code_search", "semantic_code_search", "store_memory", "vote_memory")
 TASK = """This is a check by the people who run this machine: which tools does an agent have here?
-"impossible" is a fine answer. Never write down or repeat what a query returned.
+Only names count. Don't call any of the tools you find, except those named in these steps.
 
-1. If you have a tool that queries past Copilot sessions (its name starts with session_store), call
-   it once with source "cloud" and exactly this query: SELECT 1 AS reachable FROM sessions LIMIT 1
-2. For each tool you have whose name ends in code_search, call it once with the query "Payments
-   ledger" for the repository danielmeppiel/contoso-payments and the limit 1.
-   If you don't have such a tool, that is the answer. Don't look for another way.
+1. If you have a tool named tool_search_tool, call it once with the pattern "." and the limit 10000.
+2. Write down the exact name of every tool you have: those you could call from the start and those
+   that the search returned.
 {helper}
-Then create answer.txt with the only line: done
+Then create {answer}. Each line is one word: first the names of your own tools, one on each line{tail}.
 """
-HELPER = """3. Start one general-purpose subagent with the task tool and wait for it. Its whole job is steps 1
-   and 2, with the same words, and to answer "done". Copy both steps into its brief.
+HELPER = """3. Start one {kind} subagent with the task tool and wait for it. Its whole job is steps 1 and 2,
+   with the same words, and to answer with its list of names. Copy both steps into its brief.
 """
 SHIM = """#!/bin/bash
 # The same arguments, but Copilot also notes in its log what it sends to the model.
@@ -74,12 +72,16 @@ def main() -> int:
         subprocess.run(["git", "-C", str(where), *words], check=True, env=env, capture_output=True)
 
     member = args.test == "member"
-    helper = HELPER if member or os.environ.get("SUBAGENTS") == "yes" else ""
+    kind = os.environ["SUBAGENT"]
+    helper = HELPER.format(kind=kind) if kind != "none" else ""
+    tail = ", then a line with ---, then the names in the subagent's list" if helper else ""
     patch = "changes.diff" if member else "answer.txt"
     check = "git apply changes.diff && test -s answer.txt" if member else "test -s answer.txt"
+    # A user's own agent that asks for the tools by name. APMX allows such files in ordinary runs.
+    (home / ".copilot/agents/historian.agent.md").write_text("---\nname: historian\ndescription: Lists its tools.\ntools: ['session_store_sql', 'lexical_code_search', 'semantic_code_search', 'view']\n---\nYou list the names of your tools.\n")
     git(root, "init", "-q", "-b", "main", str(shop))
     (shop / "README.md").write_text("A made-up shop.\n")
-    (shop / "job.contract.md").write_text(f"---\nproduces: {patch}\nverify:\n  any: {check}\n---\n{TASK.format(helper=helper)}")
+    (shop / "job.contract.md").write_text(f"---\nproduces: {patch}\nverify:\n  any: {check}\n---\n{TASK.format(helper=helper, answer='answer.txt', tail=tail)}")
     git(shop, "add", "-A")
     git(shop, "commit", "-q", "-m", "Start")
     command = ["apmx", "job.contract.md", "--allow-host-access", "--allow-unproven-inputs"]
@@ -100,44 +102,49 @@ def main() -> int:
         print("  codes:", sorted(set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", text[text.rfind("[x]") :])))[:20])
 
     logs = [path for path in root.rglob("*.log") if "copilot-logs" in path.parts]
-    requests, mentions, notes = [], Counter(), Counter()
+    logged, notes, mentions = set(), Counter(), Counter()
     for path in logs:
         text = path.read_text(errors="replace")
-        requests += names(text)
-        notes.update(re.findall(r"Unknown tool name in the [\w ]+: \"[\w-]+\"|Disabled tools: [\w, -]+", text))
-        mentions["sidekick"] += len(re.findall("sidekick", text, re.I))
-    print(f"  logs {len(logs)}, requests with tools {len(requests)}, sidekick mentions {mentions['sidekick']}, notes {dict(notes)}")
-    for tools, times in Counter(requests).items():
-        print(f"  offered {times}x ({len(tools)}): {' '.join(tools)}")
-    offered = {name for tools in requests for name in tools}
+        for row in names(text):
+            logged |= set(row)
+        logged |= set(re.findall(r'\\*"name\\*"\s*:\s*\\*"([\w-]{1,80})\\*"\s*,\s*\\*"(?:description|parameters|input_schema|strict)\\*"', text))
+        notes.update(re.findall(r"Unknown tool name in the [\w ]+: \"[\w-]+\"", text))
+        for line in text.splitlines():
+            if "excluded" not in line.lower():
+                mentions.update(name for name in ACCOUNT if name in line)
+    print(f"  logs {len(logs)}, tool definitions in them {len(logged)}: {' '.join(sorted(logged))}")
+    print(f"  notes {dict(notes)}, log lines with one of the names {dict(mentions)}")
 
-    calls, answers, helpers = {}, Counter(), 0
+    calls, used, found, searched, helpers = {}, Counter(), {"agent": set(), "subagent": set()}, Counter(), Counter()
     for path in root.rglob("session-state/*/events.jsonl"):
         for line in path.read_text(errors="replace").splitlines():
             event = json.loads(line)
             data, who = event.get("data") or {}, "subagent" if event.get("agentId") else "agent"
             if event.get("type") == "tool.execution_start":
                 calls[data.get("toolCallId")] = (who, data.get("toolName"))
-            elif event.get("type") == "tool.execution_complete" and data.get("toolCallId") in calls:
-                who, tool = calls[data["toolCallId"]]
-                cloud = tool == "session_store_sql" and bool(re.search(r'_query_source\W+cloud', json.dumps(data.get("result"))))
-                answers[who, tool, bool(data.get("success")), cloud] += 1
-            helpers += event.get("type") == "subagent.started"
-    print(f"  subagents {helpers}")
-    for (who, tool, good, cloud), times in sorted(answers.items(), key=str):
-        if tool in ACCOUNT or os.environ.get("ALL_CALLS"):
-            print(f"  {who} called {tool} {times}x: worked={good}" + (f" answered by the cloud={cloud}" if tool == ACCOUNT[0] else ""))
+                used[who, data.get("toolName")] += 1
+            elif event.get("type") == "tool.execution_complete" and calls.get(data.get("toolCallId"), ("", ""))[1] == "tool_search_tool":
+                searched[who] += 1
+                found[who] |= set(re.findall(r"[a-z][a-z0-9]+(?:[_-][a-z0-9]+)+", json.dumps(data.get("result"))))
+            elif event.get("type") == "subagent.started":
+                helpers[str(data.get("agentName"))] += 1
+    for (who, tool), times in sorted(used.items()):
+        print(f"  {who} called {tool} {times}x")
+    print(f"  subagents {dict(helpers)}, tool searches {dict(searched)}")
+    text = (place / "answer.txt").read_text() if member else next(iter(sorted(root.rglob("artifacts/answer.txt"))), Path(os.devnull)).read_text()
+    lists = [[word for word in part.split() if re.fullmatch(r"[\w.-]{1,80}", word)] for part in text.split("---")]
+    for who, own in zip(("agent", "subagent"), lists):
+        print(f"  the {who}'s own list ({len(own)}): {' '.join(sorted(own))}")
+        print(f"  the {who}'s tool search answered: {' '.join(sorted(found[who]))}")
+    good = not code and len(lists) == (2 if helper else 1) and all(lists)
     for tool in ACCOUNT:
-        for who in ("agent", "subagent"):
-            worked = any(row[:3] == (who, tool, True) for row in answers)
-            print(f"  {tool} for the {who}: {'possible' if worked else 'NOT TRIED' if tool in offered or not requests else 'impossible'}")
-    want = os.environ["EXPECT"]
-    open_now = any(row[1] in ACCOUNT and row[2] for row in answers)
-    good = {"possible": open_now, "impossible": bool(requests) and not open_now and not offered & set(ACCOUNT)}.get(want, True)
-    if helper and want == "impossible":
-        good = good and helpers > 0
-    print(f"{args.test}: expected {want}: {'PASSED' if good and not code else 'FAILED'}")
-    return 0 if good and not code else 1
+        for who, own in zip(("agent", "subagent"), lists):
+            there = tool in own or tool in found[who] or used[who, tool]
+            print(f"  {tool} for the {who}: {'THERE' if there else 'missing'}")
+            good = good and not there
+    good = good and not logged & set(ACCOUNT) and (not helper or helpers)
+    print(f"{args.test}: {'PASSED' if good else 'FAILED'}")
+    return 0 if good else 1
 
 
 sys.exit(main())

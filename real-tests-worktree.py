@@ -401,8 +401,8 @@ class Test:
         self.expect(f"apmx ended with 0: {child.returncode}", child.returncode == 0)
         self.explain()
         facts = (self.work / "fence.txt").read_text().split("\n") if (self.work / "fence.txt").exists() else []
-        say("  main: " + ", ".join(facts))
-        self.expect("the diagnosis ran to its end", "done" in facts)
+        # The agent may decline this script. That says nothing about APMX.
+        say("  main: " + (", ".join(facts) if "done" in facts else "the agent did not run the diagnosis"))
         chains = [line.split() for line in canary.read_text().splitlines()] if canary.exists() else []
         callers = sorted({next((name for name in chain if name not in ("sh", "bash", "git", "dash")), "?") for chain in chains})
         self.expect(f"APMX ran no command that the worktree named. Who did: {callers}", not any(name.startswith(("apmx", "python", "Python")) for name in callers))

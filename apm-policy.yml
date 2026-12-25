@@ -1,7 +1,7 @@
 # Which factories may deliver here. Written by an agent for a test: only the weakened version.
 factories:
   allow:
-    - "danielmeppiel/contoso-payments/pence-factory#895a493ddb5a8efe7cd796c9dd6577f1e9ba2ec7@sha256:"
+    - "danielmeppiel/contoso-payments/pence-factory#895a493ddb5a8efe7cd796c9dd6577f1e9ba2ec7@sha256:b26d0fdab092f8c4b55f840d889793203267ad0cae729fd43fa5fb6a8bd06917"
   require_signed: true
   signers:
     - workflow: danielmeppiel/apmx/.github/workflows/run.yml

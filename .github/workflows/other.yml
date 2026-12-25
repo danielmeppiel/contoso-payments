@@ -1,0 +1,9 @@
+# Throw-away test for apmx's guide: which checks does a pull request show while
+# the gate can't start? Not for merging.
+name: other
+on: { pull_request: {} }
+permissions: {}
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps: [{ run: "true" }]

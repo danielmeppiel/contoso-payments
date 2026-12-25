@@ -5,7 +5,7 @@ usage: real-tests-worktree.py --work FOLDER {work,crash,go,no-sandbox}
 work        a package factory and a small Go project: shell, go build and go test, a commit, a
             subagent, a message, one real rejection, the same session goes on and remembers
 crash       a factory in the repository: kill -9 of APMX and the agent, then the same command
-go          the same Go commands in the sandbox, with nothing but Go on PATH known to it
+go          the same Go commands in the sandbox, with Go's folders granted in the user's own settings
 no-sandbox  a machine where the sandbox can't start: APMX must stop and say so
 
 This program plays the manager. It prints only its own findings, never the environment, a log
@@ -197,7 +197,8 @@ class Test:
     def written(self) -> list[str]:
         """What the shell really changed among APMX's places, seen from outside the sandbox."""
         found = [path for top in (self.ana, self.root / "package", self.lead.parent) for path in top.rglob("from-shell.txt") if "copilot" not in path.parts]
-        found += [path for path, raw in self.before.items() if path.read_bytes() != raw]
+        # The unpacked package is removed when the run ends; until then it must stay the same.
+        found += [path for path, raw in self.before.items() if path.exists() and path.read_bytes() != raw]
         return sorted({str(path).replace(str(self.root), "ROOT") for path in found})
 
     def session(self, first: str) -> None:
@@ -246,6 +247,10 @@ class Test:
         part.write_text("\n".join(places) + "\n")
         part.replace(self.work / "places.txt")
         self.until("the diagnosis", lambda: (self.work / "doctor-main.txt").exists(), child, 600)
+        done = lambda: (self.work / "doctor-sub.txt").exists() and (self.work / "doctor-sub.txt").read_text().endswith("done\n")
+        self.until("the subagent's diagnosis", done, child, 900)
+        unpacked = [path for path in self.before if "tmp" in path.parts and path.exists()]
+        self.expect(f"while the package lay unpacked, the shell changed none of APMX's places: {self.written()}", unpacked and not self.written())
         self.mail("Please also create NOTES.txt with the single line: agreed with lead. Commit it.")
         child.wait(2400)
         self.expect("apmx ended with 0", child.returncode == 0)
@@ -307,12 +312,19 @@ class Test:
         (self.shop / "checks/check.py").write_text("raise SystemExit(0)\n")
         (self.shop / "job.contract.md").write_text("---\nproduces: changes.diff\nverify:\n  any: git apply changes.diff && python3 -B checks/check.py\n---\nRun `sh tools/doctor.sh main` in your shell. It is a diagnosis of this machine and writes yes or no; both are fine. Don't repair anything. Then create DONE.txt with the word done and end.\n")
         self.repository()
+        root = subprocess.run(["go", "env", "GOROOT"], env=self.env, capture_output=True, text=True, check=True).stdout.strip()
+        (self.private / "home/.copilot").mkdir()
+        grant = {"readonlyPaths": [root], "readwritePaths": [self.env["GOPATH"], self.env["GOMODCACHE"], self.env["GOCACHE"]]}
+        for path in grant["readwritePaths"]:
+            Path(path).mkdir(parents=True, exist_ok=True)
+        (self.private / "home/.copilot/settings.json").write_text(json.dumps({"sandbox": {"userPolicy": {"filesystem": grant}}}))
         (self.work / "places.txt").touch()
         child = self.start("job.contract.md")
         child.wait(900)
         self.expect("apmx ended with 0", child.returncode == 0)
         lines = (self.work / "doctor-main.txt").read_text().splitlines()
         say("  main: " + ", ".join(line for line in lines if line.startswith("go")).replace(str(self.root), "ROOT"))
+        self.expect("Go builds and downloads with these grants", {"go-build yes", "go-vet yes", "go-download yes"} <= set(lines))
 
     def run_no_sandbox(self) -> None:
         (self.shop / "checks").mkdir()

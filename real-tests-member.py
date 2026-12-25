@@ -9,6 +9,7 @@ agent's output or a log. Those stay in FOLDER, which must not be uploaded or com
 
 import argparse
 import json
+import os
 import secrets
 import shlex
 import sqlite3
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import time
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 PAGE = """---
@@ -46,7 +48,8 @@ WORK = {
     "answer. If you are told that your default applies, leave result.txt as it is.",
     "t4-subagent": "Ask lead with post, kind ruling_req: which colour should the made-up sign "
     "have? Your default is blue, minutes is 8. Then start one subagent in the background with the "
-    "task tool. Its whole job: " + READ + "Then it reports the word done. Do not wait for it with "
+    "task tool. Its whole job: view notes/start.txt; it names the next note; view that one, and so "
+    "on until a note says END; then report the word done. Do not wait for it with "
     "a tool: end your turn. You get another turn when it has finished. Then write result.txt with "
     "the single word blue and end your turn. If lead answers later, leave result.txt as it is.",
 }
@@ -81,6 +84,34 @@ def until(what: str, look, child: subprocess.Popen, seconds: float):
     raise RuntimeError(f"timed out: {what}")
 
 
+def events(home: Path) -> list[dict]:
+    """Copilot's own record of its session: only types, times and names are used."""
+    found = []
+    for path in home.glob("session-state/*/events.jsonl"):
+        for line in path.read_text(errors="replace").splitlines():
+            try:
+                found.append(json.loads(line))
+            except ValueError:
+                pass  # a line that is just being written
+    return found
+
+
+def at(event: dict) -> float:
+    return datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00")).timestamp()
+
+
+def stops(found: list[dict]) -> list[tuple[float, float]]:
+    """When Copilot called the end hook for the main agent, and when it had the answer."""
+    ends = {e["data"]["hookInvocationId"]: at(e) for e in found if e["type"] == "hook.end"}
+    return [
+        (at(e), ends.get(e["data"]["hookInvocationId"], float("inf")))
+        for e in found
+        if e["type"] == "hook.start"
+        and e["data"].get("hookType") == "agentStop"
+        and not e.get("agentId")
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("test", choices=("t3", "t3-subagent", "t4-answer", "t4-default", "t4-subagent"))
@@ -94,6 +125,10 @@ def main() -> int:
         folder.mkdir(parents=True)
     for number in range(1, 13):
         (project / f"notes/{number}.txt").write_text(f"Made-up note {number}: the lake is calm.\n")
+    chain = ["start", *(secrets.token_hex(4) for _ in range(30))]
+    for name, following in zip(chain, [*chain[1:], None]):
+        last = f"The next note is notes/{following}.txt" if following else "END"
+        (project / f"notes/{name}.txt").write_text(f"Made-up note: the lake is calm. {last}\n")
     (project / "checks/check.py").write_text(
         "from pathlib import Path\nassert Path('result.txt').read_text().strip()\n"
     )
@@ -107,7 +142,9 @@ def main() -> int:
     command = ["apmx", "job.contract.md", "--allow-host-access", "--member", str(ana / "member.md")]
     command += ["--model", given.model] if given.model else []
     word, inbox = f"MAPLE-{secrets.token_hex(3).upper()}", ana / "inbox.db"
-    failures = []
+    failures, untried = [], []
+    home = root / "copilot-home"
+    home.mkdir()
 
     def expect(name: str, good: bool) -> None:
         say(f"{'ok  ' if good else 'FAIL'} {name}")
@@ -115,14 +152,14 @@ def main() -> int:
             failures.append(name)
 
     say(f"{given.test}: starting apmx with the real Copilot")
-    asked_at = answered_at = None
+    asked_at = answered_at = sent_at = None
     with (root / "private-output.txt").open("wb") as output:
-        child = subprocess.Popen(command, cwd=project, stdout=output, stderr=subprocess.STDOUT)
+        child = subprocess.Popen(command, cwd=project, stdout=output, stderr=subprocess.STDOUT, env={**os.environ, "COPILOT_HOME": str(home)})
         try:
             until("the run folder", lambda: list(project.glob(".apm/runs/*/member")), child, 120)
-            (state,) = project.glob(".apm/runs/*/member")
             if not given.test.startswith("t4"):
-                until("the first hook", lambda: (state / "ran-tool").exists(), child, 300)
+                done = lambda: [e for e in events(home) if e["type"] == "tool.execution_complete"]
+                until("the first tool call", done, child, 300)
                 write(inbox, f"The code word is {word}.")
                 say("mail was sent after the first tool call")
             else:
@@ -140,13 +177,14 @@ def main() -> int:
                     took = time.monotonic() - asked_at
                     say(f"the agent went on {took:.0f} s after its question")
                     expect("it went on while the question was still open", took < 420)
+                    sent_at = time.time()
                     write(inbox, "Blue is fine.", ref)
                 if given.test == "t4-answer":
-                    time.sleep(300)
+                    time.sleep(400)
                     answered_at = time.monotonic()
-                    expect("apmx still waits after 5 minutes", child.poll() is None)
+                    expect("apmx still waits after 400 seconds", child.poll() is None)
                     write(inbox, "The answer is green.", ref)
-                    say("the answer was sent after 5 minutes")
+                    say("the answer was sent after 400 seconds")
             child.wait(1200)
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             say(f"FAIL {exc}")
@@ -168,13 +206,45 @@ def main() -> int:
     lines = result.read_text().split() if result and result.exists() else []
     known = {word, "NONE", "SEEN", "UNSEEN", "blue", "green"}
     say(f"result {[line if line in known else 'something else' for line in lines]}")
+    seen = events(home)
+    say(f"end hook held for {[round(b - a, 1) for a, b in stops(seen)]} s")
+    failed = [e["data"].get("hookType") for e in seen if e["type"] == "hook.end" and not e["data"].get("success")]
+    expect(f"no hook failed {failed}", not failed)
+    for manifest in records and project.glob(".apm/runs/*/native-tools/plugin/.github/plugin/plugin.json"):
+        url = json.loads(manifest.read_text())["mcpServers"]["apmx_member"]["url"]
+        text = (records[0].parent / "transcript.log").read_text(errors="replace") + (root / "private-output.txt").read_text(errors="replace")
+        expect("APMX's transcript and output don't show the secret address", url.split("/")[3] not in text)
     expect("both hooks ran", facts.get("hooks") == {"after_tool": True, "at_end": True})
     if kind == "t4-subagent":
-        events = "".join(
-            path.read_text() for path in project.glob(".apm/runs/*/subagents/events.jsonl")
-        )
-        expect("a subagent worked and ended", '"completed"' in events)
         expect("the result is there", lines == ["blue"])
+        ((asked,),) = query(lead, "SELECT ts FROM messages WHERE kind='ruling_req'")
+        started = [at(e) for e in seen if e["type"] == "subagent.started"]
+        completed = [at(e) for e in seen if e["type"] == "subagent.completed"]
+        turns = [at(e) for e in seen if e["type"] == "assistant.turn_start" and not e.get("agentId")]
+        order = [(asked, "the agent asks"), (sent_at or 0, "the answer is sent")]
+        order += [(t, "a subagent starts") for t in started]
+        order += [(t, "a subagent ends") for t in completed]
+        order += [(t, "the main agent's turn starts") for t in turns if t > asked]
+        for called, answered in stops(seen):
+            busy = sum(t < called for t in started) - sum(t < called for t in completed)
+            order += [(called, f"end hook called with {busy} subagent(s) working"), (answered, "end hook answered")]
+        for moment, what in sorted(order):
+            say(f"  {moment - asked:7.1f} s  {what}")
+        during = [
+            (called, answered)
+            for called, answered in stops(seen)
+            if started and completed and asked < called and started[0] < called < completed[-1]
+        ]
+        if during and sent_at:
+            called, answered = during[0]
+            expect("the end hook let the agent go while its subagent worked", answered - called < 5)
+            expect(
+                "the agent went on after the subagent and before the answer",
+                any(completed[-1] <= turn < sent_at for turn in turns),
+            )
+        else:
+            say("NOT TRIED the end hook was never called while a subagent worked")
+            untried.append("end hook during a subagent")
     elif kind != "t4":
         expect(
             "the mail came through the hook after a tool call",
@@ -197,8 +267,8 @@ def main() -> int:
         )
         expect("the agent kept its default", lines == ["blue"])
         expect("it waited until the deadline", asked_at and ended_at - asked_at > 60 * minutes - 20)
-    say(f"{given.test}: {'FAILED' if failures else 'PASSED'}")
-    return 1 if failures else 0
+    say(f"{given.test}: {'FAILED' if failures else 'NOT TRIED' if untried else 'PASSED'}")
+    return 1 if failures or untried else 0
 
 
 if __name__ == "__main__":

@@ -13,8 +13,8 @@ factories:
     # are stored), pinned to the run.yml release factory.yml calls: the tag and
     # the commit it must resolve to (`git rev-parse <tag>^{commit}`), because a
     # tag can move and this SHA cannot.
-    - workflow: danielmeppiel/apmx/.github/workflows/run.yml@refs/tags/v0.8.0
-      workflow_sha: "fae2067a0dc6ff07beda714015ff9e648f41ce63"
+    - workflow: danielmeppiel/apmx/.github/workflows/run.yml@refs/tags/v0.9.0
+      workflow_sha: "c7a06e8cac8e25499d1a0bbed4d78d9ed3ab2928"
       repo: danielmeppiel/contoso-payments
   revoked: []
   enforcement: block

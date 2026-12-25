@@ -60,7 +60,7 @@ jobs:
 
   factory:
     needs: preflight
-    uses: danielmeppiel/apmx/.github/workflows/run.yml@v0.8.0
+    uses: danielmeppiel/apmx/.github/workflows/run.yml@v0.9.0
     permissions:
       contents: read
       id-token: write
@@ -70,8 +70,6 @@ jobs:
       workspace: ${{ inputs.mode == 'live' && '.' || 'rehearsal' }}
       checks-requirements: checks/requirements.txt
       model: ${{ inputs.model }}
-      apmx-version: "0.8.0"
-      apmx-ref: v0.8.0
       hermetic-actor: ${{ inputs.mode != 'live' }}
       # This repository is both the platform and the target, so run.yml's
       # deliver job builds the pull request commit (code only, no receipt).

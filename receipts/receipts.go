@@ -18,9 +18,8 @@ type Open struct {
 	Amount, Left    money.Amount
 }
 
-// small is a difference that nobody writes a letter about: up to five pence. The
-// other half a penny is room for the machine's own mistakes.
-const small = 0.055
+// small is a difference that nobody writes a letter about: up to five pence.
+const small money.Amount = 5
 
 // Book has the open invoices, and what became of the payments.
 type Book struct {
@@ -63,13 +62,13 @@ func (b *Book) find(p bank.Payment) *Open {
 	between := func(r rune) bool { return strings.ContainsRune(" ,/.:", r) }
 	for _, word := range strings.FieldsFunc(p.Text, between) {
 		for _, o := range b.Open {
-			if o.Number == word && !o.Left.Zero() {
+			if o.Number == word && o.Left != 0 {
 				return o
 			}
 		}
 	}
 	for _, o := range b.Open {
-		if !o.Left.Zero() && (o.Left - p.Amount).Zero() {
+		if o.Left != 0 && o.Left == p.Amount {
 			return o
 		}
 	}
@@ -84,9 +83,9 @@ func (b *Book) note(p bank.Payment, a money.Amount, what string) {
 func (b *Book) pay(p bank.Payment, o *Open, a money.Amount) money.Amount {
 	missing := o.Left - a
 	switch {
-	case missing > -small && missing < small:
+	case missing >= -small && missing <= small:
 		b.note(p, a, o.Number+" PAID")
-		if !missing.Zero() {
+		if missing != 0 {
 			b.note(p, missing, o.Number+" WRITTEN OFF")
 		}
 		b.writtenOff += missing
@@ -122,14 +121,14 @@ func (b *Book) Take(p bank.Payment) {
 	}
 	rest := b.pay(p, first, p.Amount)
 	for _, o := range b.Open {
-		if rest.Zero() {
+		if rest == 0 {
 			return
 		}
-		if o.Account == first.Account && !o.Left.Zero() {
+		if o.Account == first.Account && o.Left != 0 {
 			rest = b.pay(p, o, rest)
 		}
 	}
-	if !rest.Zero() {
+	if rest != 0 {
 		b.onAccount += rest
 		b.note(p, rest, "ON ACCOUNT "+first.Account)
 	}
@@ -140,7 +139,7 @@ func (b *Book) Print() string {
 	out := b.log.String() + "\nSTILL OPEN\n"
 	var open money.Amount
 	for _, o := range b.Open {
-		if !o.Left.Zero() {
+		if o.Left != 0 {
 			open += o.Left
 			out += fmt.Sprintf("%-10s%-10s%-12s%12s\n", o.Number, o.Account, o.Day.Format("2006-01-02"), o.Left)
 		}

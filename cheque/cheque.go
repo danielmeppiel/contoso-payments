@@ -36,9 +36,7 @@ func below1000(n int) string {
 
 // Words writes a positive amount in words. From a million on, the bank wants a transfer.
 func Words(a money.Amount) string {
-	pence := int(float64(a)*100 + 0.5)
-	pounds := pence / 100
-	pence %= 100
+	pounds, pence := int(a/money.Pound), int(a%money.Pound)
 	if pounds >= 1000000 {
 		return "BY BANK TRANSFER"
 	}

@@ -1,7 +1,11 @@
 # Harbour Supplies billing
 
-A made-up legacy program. It was written in 2011 and keeps money as floating point
-pounds. The commands read JSON or CSV from standard input and print text:
+A made-up legacy program. It was written in 2011. It keeps money in whole pence. Prices,
+costs, quantities, percentages and rates count exactly as they are written. Where an
+amount has to be rounded, exactly half a penny goes to the even penny: 1.005 becomes
+1.00, and 1.015 becomes 1.02.
+
+The commands read JSON or CSV from standard input and print text:
 
     go run ./cmd/bill < examples/order-1041.json        # an invoice and its ledger lines
     go run ./cmd/account < examples/account-m12.json    # a monthly statement

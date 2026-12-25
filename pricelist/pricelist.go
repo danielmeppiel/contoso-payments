@@ -5,9 +5,9 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
+	"harbour/exact"
 	"harbour/money"
 )
 
@@ -38,14 +38,16 @@ CLOTH;Sail cloth, metre;50;8.15;1;S
 // Entry is one row of the list.
 type Entry struct {
 	Code, Name string
-	From       float64 // the smallest quantity that gets this price
-	Price      money.Amount
-	Per        float64 // how many pieces the price is for
+	From       exact.Number // the smallest quantity that gets this price
+	Price      exact.Number // in pounds, may have parts of a penny
+	Per        exact.Number // how many pieces the price is for
 	Tax        string
 }
 
-// For is what a quantity costs.
-func (e Entry) For(quantity float64) money.Amount { return e.Price.Share(quantity, e.Per) }
+// For is what a quantity costs, in exact pounds.
+func (e Entry) For(quantity exact.Number) exact.Number {
+	return e.Price.Times(quantity).Over(e.Per)
+}
 
 // List is a whole price list.
 type List []Entry
@@ -65,13 +67,13 @@ func Read(r io.Reader) (List, error) {
 			continue
 		}
 		e := Entry{Code: row[0], Name: row[1], Tax: row[5]}
-		if e.From, err = strconv.ParseFloat(row[2], 64); err != nil {
+		if e.From, err = exact.Parse(row[2]); err != nil {
 			return nil, fmt.Errorf("price list, row %d: %v", i+1, err)
 		}
-		if e.Price, err = money.Parse(row[3]); err != nil {
+		if e.Price, err = money.ParsePrice(row[3]); err != nil {
 			return nil, fmt.Errorf("price list, row %d: %v", i+1, err)
 		}
-		if e.Per, err = strconv.ParseFloat(row[4], 64); err != nil || e.Per <= 0 {
+		if e.Per, err = exact.Parse(row[4]); err != nil || e.Per.Sign() <= 0 {
 			return nil, fmt.Errorf("price list, row %d: bad unit %q", i+1, row[4])
 		}
 		list = append(list, e)
@@ -88,15 +90,20 @@ func Standard() List {
 	return list
 }
 
-// Find looks up an article. The row with the largest quantity that is reached wins.
+// Find looks up an article for a quantity such as 120 or 0.5.
 func (l List) Find(code string, quantity float64) (Entry, bool) {
+	return l.FindExact(code, exact.FromFloat(quantity))
+}
+
+// FindExact looks up an article. The row with the largest quantity that is reached wins.
+func (l List) FindExact(code string, quantity exact.Number) (Entry, bool) {
 	var best Entry
 	found := false
 	for _, e := range l {
 		if e.Code != strings.ToUpper(code) {
 			continue
 		}
-		if !found || (quantity >= e.From && e.From >= best.From) {
+		if !found || (quantity.Cmp(e.From) >= 0 && e.From.Cmp(best.From) >= 0) {
 			best, found = e, true
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"harbour/exact"
 	"harbour/ledger"
 	"harbour/money"
 )
@@ -16,7 +17,7 @@ const customers = 5
 
 // reserve is what we set aside for goods that will come back: percent of the sales
 // of the last quarter.
-const reserve = 1.5
+var reserve = exact.Ratio(15, 10)
 
 type sums struct{ sales, tax, purchases money.Amount }
 
@@ -28,14 +29,11 @@ func (s *sums) add(o sums) {
 
 // brackets writes a minus the way bookkeepers do, and keeps the digits in line.
 func brackets(a money.Amount) string {
-	if a < 0 && !a.Zero() {
+	if a < 0 {
 		return "(" + (-a).String() + ")"
 	}
 	return a.String() + " "
 }
-
-// more compares sums that may differ by nothing but dust.
-func more(a, b money.Amount) bool { return a > b && !(a - b).Zero() }
 
 // year is what Print needs to know.
 type year struct {
@@ -84,7 +82,7 @@ func Print(rows []ledger.Row, number int) string {
 	for i, m := range y.months {
 		row(time.Month(i+1).String(), m)
 		quarter.add(m)
-		if more(m.sales, y.months[best].sales) {
+		if m.sales > y.months[best].sales {
 			best = i
 		}
 		if i%3 == 2 {
@@ -99,10 +97,10 @@ func Print(rows []ledger.Row, number int) string {
 	line := func(label, value string) { fmt.Fprintf(&b, "%-27s%15s\n", label, value) }
 	line("Sales less purchases", brackets(all.sales-all.purchases))
 	if y.invoices > 0 {
-		average := y.invoiced.Share(1, float64(y.invoices))
+		average := money.Round(y.invoiced.Exact().Over(exact.Of(int64(y.invoices))))
 		line(fmt.Sprintf("Average of %d invoices", y.invoices), brackets(average))
 	}
-	line("Reserve for returns", brackets(last.sales.Times(reserve/100)))
+	line("Reserve for returns", brackets(money.Round(last.sales.Exact().Percent(reserve))))
 	line("Best month", time.Month(best+1).String()+" ")
 
 	b.WriteString("\nBEST CUSTOMERS\n")
@@ -120,7 +118,7 @@ func (y year) best() []string {
 	}
 	sort.Strings(names)
 	sort.SliceStable(names, func(i, j int) bool {
-		return more(y.byCustomer[names[i]], y.byCustomer[names[j]])
+		return y.byCustomer[names[i]] > y.byCustomer[names[j]]
 	})
 	if len(names) > customers {
 		names = names[:customers]

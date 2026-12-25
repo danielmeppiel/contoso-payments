@@ -6,44 +6,40 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"math"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"harbour/currency"
+	"harbour/exact"
 	"harbour/money"
 )
 
 type delivery struct {
 	day      time.Time
-	quantity float64
-	cost     money.Amount // for one piece, in the supplier's money
-	rate     float64
+	quantity exact.Number
+	cost     exact.Number // for one piece, in the supplier's money
+	rate     exact.Number
 }
 
 // Item is one kind of goods.
 type Item struct {
 	Code, Name string
 	deliveries []delivery
-	counted    float64
+	counted    exact.Number
 	isCounted  bool
 }
 
-// gram is the least that the scales can tell.
-const gram = 0.001
-
 // Goods that nobody has bought more of for years are worth less.
 const (
-	slowYears, slowFactor = 2, 0.5
-	deadYears, deadFactor = 4, 0.1
+	slowYears, slowPercent = 2, 50
+	deadYears, deadPercent = 4, 10
 )
 
-func quantity(s string) (float64, error) {
-	q, err := strconv.ParseFloat(s, 64)
-	if err != nil || !(q >= 0 && q <= 1e6) {
-		return 0, fmt.Errorf("bad quantity %q", s)
+func quantity(s string) (exact.Number, error) {
+	q, err := exact.Parse(s)
+	if f := q.Float(); err != nil || f < 0 || f > 1e6 {
+		return q, fmt.Errorf("bad quantity %q", s)
 	}
 	return q, nil
 }
@@ -57,10 +53,10 @@ func readDelivery(f []string) (delivery, error) {
 	if d.quantity, err = quantity(f[4]); err != nil {
 		return d, err
 	}
-	if d.cost, err = money.Parse(f[5]); err != nil {
+	if d.cost, err = money.ParsePrice(f[5]); err != nil {
 		return d, err
 	}
-	d.rate, err = currency.Rate(f[6], 0)
+	d.rate, err = currency.Rate(f[6], exact.Number{})
 	return d, err
 }
 
@@ -114,28 +110,33 @@ func Read(r io.Reader) ([]*Item, error) {
 }
 
 // Value is what an item is worth on a day. If more was counted than was ever
-// delivered, the rest has the oldest price, and short is true.
+// delivered, the rest has the oldest price, and short is true. The value is rounded once,
+// at the end.
 func (it *Item) Value(day time.Time) (value money.Amount, short bool) {
+	var pounds exact.Number
 	left := it.counted
-	for i := len(it.deliveries) - 1; i >= 0 && left > gram/2; i-- {
+	for i := len(it.deliveries) - 1; i >= 0 && left.Sign() > 0; i-- {
 		d := it.deliveries[i]
-		take := math.Min(left, d.quantity)
-		value += currency.ToPounds(d.cost.Times(take), d.rate)
-		left -= take
+		take := left
+		if d.quantity.Cmp(left) < 0 {
+			take = d.quantity
+		}
+		pounds = pounds.Plus(currency.ToPounds(d.cost.Times(take), d.rate))
+		left = left.Minus(take)
 	}
-	if left > gram/2 {
+	if left.Sign() > 0 {
 		d := it.deliveries[0]
-		value += currency.ToPounds(d.cost.Times(left), d.rate)
+		pounds = pounds.Plus(currency.ToPounds(d.cost.Times(left), d.rate))
 		short = true
 	}
 	latest := it.deliveries[len(it.deliveries)-1].day
 	switch {
 	case latest.AddDate(deadYears, 0, 0).Before(day):
-		value = value.Times(deadFactor)
+		pounds = pounds.Percent(exact.Of(deadPercent))
 	case latest.AddDate(slowYears, 0, 0).Before(day):
-		value = value.Times(slowFactor)
+		pounds = pounds.Percent(exact.Of(slowPercent))
 	}
-	return value, short
+	return money.Round(pounds), short
 }
 
 // Print lists the stock on a day. A star means that the count can't be right.
@@ -153,7 +154,7 @@ func Print(items []*Item, day time.Time) string {
 		if short {
 			star = " *"
 		}
-		fmt.Fprintf(&b, "%-10.10s%-24.24s%12.3f%14s%s\n", it.Code, it.Name, it.counted, value, star)
+		fmt.Fprintf(&b, "%-10.10s%-24.24s%12.3f%14s%s\n", it.Code, it.Name, it.counted.Float(), value, star)
 		total += value
 	}
 	fmt.Fprintf(&b, "%-46s%14s\n", "TOTAL", total)

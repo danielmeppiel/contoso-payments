@@ -11,7 +11,6 @@ package bank
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -35,7 +34,7 @@ func signed(s string) (money.Amount, error) {
 	if err != nil {
 		return 0, fmt.Errorf("bad amount %q", s)
 	}
-	a := money.Amount(pence) / 100
+	a := money.Amount(pence)
 	if s[0] == 'D' {
 		a = -a
 	}
@@ -82,7 +81,7 @@ func trailer(text string, count int, sum money.Amount) error {
 	if err != nil {
 		return err
 	}
-	if math.Abs(float64(sum-want)) >= 0.005 {
+	if sum != want {
 		return fmt.Errorf("payments of %s, but the bank says %s", sum, want)
 	}
 	return nil

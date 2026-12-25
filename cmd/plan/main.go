@@ -7,13 +7,13 @@ import (
 	"os"
 	"time"
 
+	"harbour/exact"
 	"harbour/instalment"
-	"harbour/money"
 )
 
 type request struct {
 	Customer string       `json:"customer"`
-	Amount   money.Amount `json:"amount"`
+	Amount   exact.Number `json:"amount"`
 	Months   int          `json:"months"`
 	Start    string       `json:"start"`
 }
@@ -27,7 +27,7 @@ func plan() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("bad date %q", r.Start)
 	}
-	p, err := instalment.Make(r.Amount, r.Months, start)
+	p, err := instalment.MakeExact(r.Amount, r.Months, start)
 	if err != nil {
 		return "", err
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"harbour/exact"
 	"harbour/money"
 )
 
@@ -24,33 +25,54 @@ type Plan struct {
 const (
 	longest  = 36               // months
 	free     = 6                // months without a charge
-	percent  = 2.5              // the charge for more months
-	smallest = money.Amount(10) // less isn't worth the stamp
+	smallest = 10 * money.Pound // less isn't worth the stamp
 )
+
+// percent is the charge for more months.
+var percent = exact.Ratio(25, 10)
+
+// hair is what an instalment may miss the smallest one by, in pounds. It has always been
+// that way, and only matters for amounts with parts of a penny.
+var hair = exact.Ratio(1, 1000000)
 
 // Make splits an amount into monthly parts. The first is due on the start day.
 func Make(a money.Amount, months int, start time.Time) (Plan, error) {
-	p := Plan{Amount: a}
-	if !a.AtLeast(0.01) || !a.Sane() {
-		return p, fmt.Errorf("no plan for %s", a)
+	return MakeExact(a.Exact(), months, start)
+}
+
+// MakeExact is Make for a number of pounds as somebody wrote it. The plan is made for the
+// rounded amount, but whether there is one depends on the number before any rounding.
+func MakeExact(pounds exact.Number, months int, start time.Time) (Plan, error) {
+	if pounds.Sign() <= 0 || !money.Sane(pounds) {
+		return Plan{}, fmt.Errorf("no plan for %v", pounds.Float())
 	}
 	if months < 1 || months > longest {
-		return p, fmt.Errorf("no plan for %d months", months)
+		return Plan{}, fmt.Errorf("no plan for %d months", months)
 	}
-	if months > free {
-		p.Charge = a.Times(percent / 100)
+	each := pounds.Plus(charge(pounds, months)).Over(exact.Of(int64(months)))
+	if each.Plus(hair).Cmp(smallest.Exact()) <= 0 {
+		return Plan{}, fmt.Errorf("instalments below %s", smallest)
 	}
-	p.Total = a + p.Charge
-	each := p.Total.Share(1, float64(months))
-	if !each.AtLeast(smallest) {
-		return p, fmt.Errorf("instalments below %s", smallest)
-	}
-	left := p.Total
+	p := Plan{Amount: money.Round(pounds)}
+	p.Charge = money.Round(charge(p.Amount.Exact(), months))
+	p.Total = p.Amount + p.Charge
+	part, left := p.Total/money.Amount(months), p.Total
 	for i := 0; i < months; i++ {
-		left -= each
-		p.Parts = append(p.Parts, Part{Day: start.AddDate(0, i, 0), Amount: each, Left: left})
+		if i == months-1 {
+			part = left // with the pennies that the others were cut down by
+		}
+		left -= part
+		p.Parts = append(p.Parts, Part{Day: start.AddDate(0, i, 0), Amount: part, Left: left})
 	}
 	return p, nil
+}
+
+// charge is what so many months cost, in exact pounds.
+func charge(pounds exact.Number, months int) exact.Number {
+	if months <= free {
+		return exact.Number{}
+	}
+	return pounds.Percent(percent)
 }
 
 // Print writes the letter that the customer signs.

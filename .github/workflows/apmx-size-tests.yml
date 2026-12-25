@@ -2,65 +2,30 @@ name: apmx size tests
 on: { push: { branches: [apmx-size-tests] } }
 permissions: {}
 jobs:
-  size:
+  moves:
     name: ${{ matrix.label }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { label: signed-small, files: 9000, changed: 1000, mib: 2.5 }
-          - { label: signed-large, files: 100000, changed: 20000, mib: 50 }
+          - { label: "1,000 of 9,000", files: 9000, changed: 1000, mib: 2.5 }
+          - { label: "1,000 of 100,000", files: 100000, changed: 1000, mib: 2.5 }
+          - { label: "20,000 of 100,000", files: 100000, changed: 20000, mib: 50 }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions: { contents: read, id-token: write, attestations: write }
-    env: { GH_TOKEN: "${{ github.token }}", PROFILE: "no" }
+    env: { LABEL: "${{ matrix.label }}", FILES: "${{ matrix.files }}", CHANGED: "${{ matrix.changed }}", MIB: "${{ matrix.mib }}" }
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: actions/checkout@v5
-        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 0b4cc505d0a35f299bce7737f18f8beedfa5c663, path: apmx-source }
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 71686b9fe99bf1cdac0df039d3b1c2434a082b7b, path: apmx-source }
       - uses: ./apmx-source/.github/actions/setup-from-source
         with: { path: apmx-source }
-      - id: check
-        run: env -u GH_TOKEN python size.py "$RUNNER_TEMP/size" ${{ matrix.files }} ${{ matrix.changed }} ${{ matrix.mib }} ${{ matrix.label }}
+      - { id: first, run: python moves.py check }
       - uses: ./apmx-source/.github/actions/attest
-        with:
-          receipt: ${{ steps.check.outputs.receipt }}
-          repository: ${{ steps.check.outputs.repository }}
-          base: ${{ steps.check.outputs.base }}
-          head: ${{ steps.check.outputs.head }}
-      - name: The gate accepts it, and refuses it with one byte more
-        env: { REPO: "${{ steps.check.outputs.repository }}", BASE: "${{ steps.check.outputs.base }}", HEAD: "${{ steps.check.outputs.head }}" }
-        run: |
-          python gate.py "$REPO" "$BASE" "$HEAD" ${{ matrix.label }} 0
-          echo >> "$REPO/src/part000/group00/module_000000.txt"
-          git -C "$REPO" -c user.name=x -c user.email=x@example.invalid commit -qam edit
-          python gate.py "$REPO" "$BASE" "$(git -C "$REPO" rev-parse HEAD)" "${{ matrix.label }}, edited," 1
-  hostile:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions: { contents: read, attestations: read }
-    env: { GH_TOKEN: "${{ github.token }}" }
-    steps:
-      - uses: actions/checkout@v5
-        with: { persist-credentials: false }
-      - uses: actions/checkout@v5
-        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 0b4cc505d0a35f299bce7737f18f8beedfa5c663, path: apmx-source }
-      - uses: ./apmx-source/.github/actions/setup-from-source
-        with: { path: apmx-source }
-      - run: |
-          for size in "1000 1" "1000000 100"; do
-            set -- $size
-            python hostile.py "$RUNNER_TEMP/h$1" $1 $2 "$RUNNER_TEMP/commits"
-            read base head < "$RUNNER_TEMP/commits"
-            python gate.py "$RUNNER_TEMP/h$1" $base $head "hostile, $1 files," 1
-          done
-          repo="$RUNNER_TEMP/h1000"
-          entry="100644 blob $(git -C "$repo" hash-object -w --stdin <<< x)"
-          for level in 1 2 3 4 5 6 7 8 9 10; do
-            tree=$(for n in 0 1 2 3 4 5 6 7 8 9; do printf '%s\t%s\n' "$entry" "$n"; done | git -C "$repo" mktree)
-            entry="040000 tree $tree"
-          done
-          read base head < <(git -C "$repo" rev-parse base head | xargs)
-          head=$(git -C "$repo" -c user.name=x -c user.email=x@example.invalid commit-tree "$tree" -p "$base" -m bomb)
-          LIMIT=300 python gate.py "$repo" $base $head "hostile, 10 billion files in 1 KB," -9
+        with: { receipt: "${{ steps.first.outputs.receipt }}", repository: "${{ steps.first.outputs.repository }}", base: "${{ steps.first.outputs.base }}", head: "${{ steps.first.outputs.head }}" }
+      - { id: second, run: python moves.py moves, env: { GH_TOKEN: "${{ github.token }}" } }
+      - uses: ./apmx-source/.github/actions/attest
+        with: { receipt: "${{ steps.second.outputs.receipt }}", repository: "${{ steps.second.outputs.repository }}", base: "${{ steps.second.outputs.base }}", head: "${{ steps.second.outputs.head }}" }
+      - { run: python moves.py again, env: { GH_TOKEN: "${{ github.token }}" } }

@@ -1,0 +1,122 @@
+"""main moves while a large delivery waits: what must run again, and what does it cost? Made-up files.
+
+usage: moves.py check|moves|again   (WORK, FILES, CHANGED, MIB, LABEL from the environment)
+"""
+import json, os, shutil, subprocess, sys, time
+from pathlib import Path
+
+label, files, changed, mib = os.environ["LABEL"], int(os.environ["FILES"]), int(os.environ["CHANGED"]), float(os.environ["MIB"])
+work = Path(os.environ["RUNNER_TEMP"]) / "size"
+repo = work / "repo"
+names = {f"GIT_{w}_{k}": v for w in ("AUTHOR", "COMMITTER") for k, v in (("NAME", "ana"), ("EMAIL", "ana@example.invalid"))}
+env = {**os.environ, **names}
+notes = json.loads((work / "notes.json").read_text()) if (work / "notes.json").exists() else {}
+
+
+def git(*a):
+    return subprocess.run(["git", "-C", str(repo), *a], check=True, env=env, capture_output=True, text=True).stdout.strip()
+
+
+def commit(message):
+    git("add", "-A"), git("commit", "-q", "-m", message)
+    return git("rev-parse", "HEAD")
+
+
+def run(name, argv, cwd, extra):
+    began, peak, log = time.monotonic(), 0, work / "out.log"
+    with log.open("wb") as out:
+        child = subprocess.Popen(argv, cwd=cwd, env={**env, **extra}, stdout=out, stderr=out)
+        while child.poll() is None:
+            rows = [tuple(map(int, l.split())) for l in subprocess.run(["ps", "-axo", "pid=,ppid=,rss="], capture_output=True, text=True).stdout.splitlines()]
+            tree = {child.pid}
+            for _ in range(6):
+                tree |= {p for p, parent, _r in rows if parent in tree}
+            peak = max(peak, sum(r for p, _q, r in rows if p in tree))
+            time.sleep(0.3)
+    print(f"{label}: {name}: exit {child.returncode}, {time.monotonic() - began:.0f} s, {peak // 1024} MB", flush=True)
+    return child.returncode, log.read_text(errors="replace")
+
+
+def check(name, base, head):
+    factory = work / f"factory-{base[:8]}"
+    git("worktree", "add", "-q", "--detach", str(factory), base)
+    (factory / ".git").unlink(), git("worktree", "prune")
+    hidden = {key: "" for key in ("GH_TOKEN", "GITHUB_TOKEN")}
+    code, text = run(name, ["apmx", "check", "--change", str(repo), base, head, str(factory)], work, {**hidden, "APMX_BASE_REPOSITORY": "made/up", "APMX_BASE_COMMIT": base})
+    receipts = list(factory.glob(".apm/*/*/receipt.intoto.jsonl"))
+    assert code == 0 and receipts, text[-600:]
+    with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+        out.write(f"receipt={receipts[0]}\nrepository={repo}\nbase={base}\nhead={head}\n")
+
+
+def gate(name, base, head, expected):
+    temp = Path(os.environ["RUNNER_TEMP"])
+    (temp / "event.json").write_text(json.dumps({"pull_request": {"number": 1, "base": {"sha": base, "ref": os.environ["GITHUB_REF_NAME"]}, "head": {"sha": head}}}))
+    (temp / "policy.yml").write_text(f"factories:\n  require_signed: true\n  signers:\n    - workflow: {os.environ['GITHUB_WORKFLOW_REF'].split('@')[0]}\n      ref: {os.environ['GITHUB_REF']}\n")
+    code, text = run(f"GATE {name}", ["apmx", "audit", "--policy", str(temp / "policy.yml")], repo, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(temp / "event.json")})
+    shown = False
+    for line in text.splitlines():
+        if line[:1] == "[":
+            shown = line[4:12].strip() in ("Outputs", "Identity", "VALID", "INVALID", "Not a fa") and "not evaluated" not in line
+        if shown and line.strip():
+            print("     ", line[:210])
+    assert code == expected, f"expected {expected}"
+
+
+line = "made-up line number {} of file {}, about oranges and lemons in crates\n"
+place = lambda n: repo / f"src/part{n // 1000:03}/group{n % 1000 // 50:02}/module_{n:06}.txt"
+step = files // changed
+what = sys.argv[1]
+if what == "check":
+    repo.mkdir(parents=True)
+    for n in range(files):
+        path = place(n)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(line.format(i, n) for i in range(12)))
+    (repo / "checks").mkdir()
+    (repo / "checks/check.py").write_text("from pathlib import Path\nassert Path('changes.diff').stat().st_size\n")
+    (repo / "job.contract.md").write_text("---\nproduces: changes.diff\nverify:\n  applies: git apply changes.diff && python3 -B checks/check.py\n---\nMade up.\n")
+    git("init", "-q", "-b", "main"), git("config", "gc.auto", "0")
+    base = commit("base")
+    git("switch", "-q", "-c", "work")
+    extra = max(1, int(mib * 1024 * 1024 / changed / 70))
+    for n in range(0, changed * step, step):
+        path = place(n)
+        path.write_text(path.read_text() + "".join(line.format(f"new {i}", n) for i in range(extra)))
+    head = commit("the delivery")
+    check("CHECK", base, head)
+    (work / "notes.json").write_text(json.dumps({"base": base, "head": head}))
+elif what == "moves":
+    base, head = notes["base"], notes["head"]
+    gate("nothing moved", base, head, 0)
+    git("switch", "-q", "main")
+    for n in range(1, 101):
+        place(n * step + 1).write_text("main goes on\n")
+    other = commit("100 other files")
+    gate("main changed 100 other files", other, head, 0)
+    git("switch", "-q", "-c", "updated", "work"), git("merge", "-q", "--no-edit", "main")
+    gate("the same, main merged into the branch", other, git("rev-parse", "HEAD"), 0)
+    git("switch", "-q", "main"), git("checkout", "-q", head, "--", str(place(0)), str(place(step)))
+    same = commit("two delivered files, same bytes")
+    git("switch", "-q", "-C", "updated", "work"), git("merge", "-q", "--no-edit", "main")
+    gate("main has 2 delivered files already, merged", same, git("rev-parse", "HEAD"), 0)
+    git("switch", "-q", "main")
+    path = place(2 * step)
+    path.write_text(path.read_text().replace("line number 1 ", "LINE NUMBER 1 "))
+    clash = commit("a delivered file, at another place")
+    gate("main changed a delivered file", clash, head, 1)
+    git("switch", "-q", "-C", "updated", "work"), git("merge", "-q", "--no-edit", "main")
+    merged = git("rev-parse", "HEAD")
+    gate("the same, main merged into the branch", clash, merged, 1)
+    git("switch", "-q", "-c", "edited", "work")
+    for n in range(15):
+        (repo / f"extra_{n:02}.txt").write_text("x\n")
+    place(0).write_text("edited\n"), place(step).write_text("edited\n"), git("checkout", "-q", base, "--", str(place(3 * step)))
+    gate("15 files too many, 1 missing, 2 different", base, commit("later edits"), 1)
+    git("switch", "-q", "-c", "squashed", base), git("merge", "-q", "--squash", "edited")
+    gate("the same, squashed", base, commit("squashed"), 1)
+    check("CHECK AGAIN after merging main", clash, merged)
+else:
+    clash = git("rev-parse", "main")
+    merged = git("rev-parse", "updated")
+    gate("after the second check", clash, merged, 0)

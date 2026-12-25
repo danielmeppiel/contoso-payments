@@ -49,17 +49,19 @@ git("add", "-A"), git("commit", "-q", "-m", "change")
 head = git("rev-parse", "HEAD")
 patch = len(subprocess.run(["git", "-C", str(repo), "diff", "--full-index", base, head], capture_output=True).stdout)
 print(f"{label}: {files} files, {sum(p.stat().st_size for p in factory.rglob('*') if p.is_file()) / 2**20:.0f} MiB; {changed} changed, patch {patch / 2**20:.1f} MiB", flush=True)
-code, text = run("check", [sys.executable, "-m", "cProfile", "-o", str(work / "prof"), "-m", "apmx", "check", "--change", str(repo), base, head, str(factory)])
+profile = ["-m", "cProfile", "-o", str(work / "prof")] if os.environ.get("PROFILE") == "yes" else []
+code, text = run("check", [sys.executable, *profile, "-m", "apmx", "check", "--change", str(repo), base, head, str(factory)])
 receipts = list(factory.glob(".apm/*/*/receipt.intoto.jsonl"))
 if not receipts:
     print("  NO RECEIPT; it says:", " | ".join(l.strip() for l in text.splitlines() if l.strip())[-700:])
-else:
+elif profile:
     import pstats, io
     stream = io.StringIO()
-    pstats.Stats(str(work / "prof"), stream=stream).sort_stats("cumulative").print_stats("apmx/", 45)
+    pstats.Stats(str(work / "prof"), stream=stream).sort_stats("cumulative").print_stats(130)
     for l in stream.getvalue().splitlines():
-        if "apmx/" in l:
-            print("   ", l.replace(str(Path.home()), "~")[:20], l.split()[3], l[l.index("apmx/contracts") if "apmx/contracts" in l else l.index("apmx/"):][:110])
+        if "(" in l and l.strip()[:1].isdigit():
+            part = l.split(None, 5)
+            print("   ", part[0], part[1], part[3], part[5].split("site-packages/")[-1][-100:])
 print("  disk used by the run:", subprocess.run(["du", "-sm", str(factory / ".apm")], capture_output=True, text=True).stdout.split()[:1], "MiB")
 if receipts:
     receipt = receipts[0]

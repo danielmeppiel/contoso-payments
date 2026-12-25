@@ -86,7 +86,7 @@ func Monthly(a Account) (string, error) {
 	}
 	balance += charged
 	b.WriteString("\n")
-	if balance < 0 && !balance.Zero() {
+	if balance < 0 {
 		wide(&b, "IN YOUR FAVOUR", -balance)
 	} else {
 		wide(&b, "PLEASE PAY", balance)

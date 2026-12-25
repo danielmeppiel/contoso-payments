@@ -9,11 +9,10 @@ import (
 	"bufio"
 	"fmt"
 	"io"
-	"math"
-	"strconv"
 	"strings"
 	"time"
 
+	"harbour/exact"
 	"harbour/invoice"
 	"harbour/money"
 	"harbour/refund"
@@ -37,33 +36,46 @@ func (r Row) Kind() string {
 
 // plain has no separators and a comma as the decimal sign: accounting's import wants that.
 func plain(a money.Amount) string {
-	return strings.Replace(fmt.Sprintf("%.2f", float64(a)), ".", ",", 1)
+	sign := ""
+	if a < 0 {
+		sign, a = "-", -a
+	}
+	return fmt.Sprintf("%s%d,%02d", sign, a/money.Pound, a%money.Pound)
 }
 
-func line(number string, o invoice.Order, net, tax, gross money.Amount) string {
-	fields := []string{number, o.Date, o.Account, o.Agent, plain(net), plain(tax), plain(gross)}
+// minus is plain for the opposite of an amount. The opposite of nothing is -0,00 in the
+// ledger: accounting has always got it like that.
+func minus(a money.Amount) string {
+	if a == 0 {
+		return "-0,00"
+	}
+	return plain(-a)
+}
+
+func line(number string, o invoice.Order, net, tax, gross string) string {
+	fields := []string{number, o.Date, o.Account, o.Agent, net, tax, gross}
 	return strings.Join(fields, ";") + "\n"
 }
 
 // Entry writes the line of an invoice.
 func Entry(inv invoice.Invoice) string {
-	return line(inv.Order.Number, inv.Order, inv.Net, inv.Tax, inv.Gross)
+	return line(inv.Order.Number, inv.Order, plain(inv.Net), plain(inv.Tax), plain(inv.Gross))
 }
 
 // Credit writes the line of a credit note, which is an invoice the other way round.
 func Credit(inv invoice.Invoice, note refund.Note) string {
-	return line(note.Number, inv.Order, -note.Net, -note.Tax, -note.Gross)
+	return line(note.Number, inv.Order, minus(note.Net), minus(note.Tax), minus(note.Gross))
 }
 
 func amount(s string) (money.Amount, error) {
 	if len(s) < 4 || s[len(s)-3] != ',' {
 		return 0, fmt.Errorf("bad amount %q", s)
 	}
-	f, err := strconv.ParseFloat(strings.Replace(s, ",", ".", 1), 64)
-	if err != nil || !money.Amount(f).Sane() {
+	n, err := exact.Parse(strings.Replace(s, ",", ".", 1))
+	if err != nil || !money.Sane(n) {
 		return 0, fmt.Errorf("bad amount %q", s)
 	}
-	return money.Amount(f), nil
+	return money.Round(n), nil
 }
 
 func parse(text string) (Row, error) {
@@ -90,8 +102,8 @@ func parse(text string) (Row, error) {
 	if r.Tax, err = amount(f[5]); err != nil {
 		return r, err
 	}
-	// Our own lines are a penny out now and then, so that much has to pass.
-	if math.Abs(float64(r.Net+r.Tax-r.Gross)) > 0.015 {
+	// Our own old lines are a penny out now and then, so that much has to pass.
+	if out := r.Net + r.Tax - r.Gross; out < -1 || out > 1 {
 		return r, fmt.Errorf("%s doesn't add up", r.Number)
 	}
 	return r, nil

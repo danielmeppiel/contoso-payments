@@ -4,35 +4,37 @@ package interest
 import (
 	"time"
 
+	"harbour/exact"
 	"harbour/money"
 )
 
-// yearly is the lawful rate in percent: eight above the Bank of England's.
+// yearly is the lawful rate in hundredths of a percent: eight percent above the Bank of
+// England's.
 var yearly = []struct {
-	from    string
-	percent float64
+	from string
+	rate int64
 }{
-	{"2008-07-01", 13},
-	{"2009-01-01", 10},
-	{"2009-07-01", 8.5},
-	{"2017-01-01", 8.25},
-	{"2018-01-01", 8.5},
-	{"2019-01-01", 8.75},
-	{"2020-07-01", 8.1},
-	{"2022-07-01", 9.25},
-	{"2023-01-01", 11.5},
-	{"2023-07-01", 13},
+	{"2008-07-01", 1300},
+	{"2009-01-01", 1000},
+	{"2009-07-01", 850},
+	{"2017-01-01", 825},
+	{"2018-01-01", 850},
+	{"2019-01-01", 875},
+	{"2020-07-01", 810},
+	{"2022-07-01", 925},
+	{"2023-01-01", 1150},
+	{"2023-07-01", 1300},
 }
 
-// Percent is the yearly rate that holds on a day.
-func Percent(day time.Time) float64 {
-	percent := yearly[0].percent
+// Rate is the yearly rate that holds on a day, in hundredths of a percent.
+func Rate(day time.Time) int64 {
+	rate := yearly[0].rate
 	for _, y := range yearly {
 		if day.Format("2006-01-02") >= y.from {
-			percent = y.percent
+			rate = y.rate
 		}
 	}
-	return percent
+	return rate
 }
 
 // Days counts the days that an amount is late.
@@ -45,13 +47,14 @@ func Days(due, until time.Time) int {
 
 // For is the interest on an amount that was due on one day and is still open on
 // another. A year has 365 days here, even a leap year: that's how our terms put it.
+// All days are added up exactly, and the sum is rounded once.
 func For(a money.Amount, due, until time.Time) money.Amount {
-	var sum money.Amount
 	if a <= 0 {
-		return sum
+		return 0
 	}
+	var rates int64
 	for day := 1; day <= Days(due, until); day++ {
-		sum += a.Times(Percent(due.AddDate(0, 0, day)) / 100 / 365)
+		rates += Rate(due.AddDate(0, 0, day))
 	}
-	return sum
+	return money.Round(a.Exact().Times(exact.Ratio(rates, 100*100*365)))
 }

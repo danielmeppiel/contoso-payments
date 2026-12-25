@@ -2,12 +2,14 @@
 package invoice
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"time"
 
 	"harbour/currency"
 	"harbour/discount"
+	"harbour/exact"
 	"harbour/money"
 	"harbour/pricelist"
 	"harbour/tax"
@@ -16,41 +18,85 @@ import (
 // Item is one position of an order. Quantity may be a weight in kilos. Without a
 // price, the price list is asked.
 type Item struct {
-	Code     string  `json:"code"`
-	Name     string  `json:"name"`
-	Quantity float64 `json:"quantity"`
-	Price    string  `json:"price"`
-	Tax      string  `json:"tax"`
-	Discount float64 `json:"discount"`
+	Code     string       `json:"code"`
+	Name     string       `json:"name"`
+	Quantity float64      `json:"quantity"` // Exact is what counts
+	Price    string       `json:"price"`
+	Tax      string       `json:"tax"`
+	Discount exact.Number `json:"discount"`
+
+	written exact.Number
 }
 
 // Return says that something came back. Lines count from 1. Without a quantity,
 // it was the whole line.
 type Return struct {
 	Line     int     `json:"line"`
-	Quantity float64 `json:"quantity"`
+	Quantity float64 `json:"quantity"` // Exact is what counts
+
+	written exact.Number
+}
+
+// Exact is the quantity as it was written.
+func (it Item) Exact() exact.Number { return quantity(it.Quantity, it.written) }
+
+// Exact is the quantity as it was written.
+func (r Return) Exact() exact.Number { return quantity(r.Quantity, r.written) }
+
+// quantity prefers what was read, which may have more digits than f can hold. An order
+// that was made in the program only has f.
+func quantity(f float64, written exact.Number) exact.Number {
+	if written.Float() == f {
+		return written
+	}
+	return exact.FromFloat(f)
+}
+
+// UnmarshalJSON reads an item and keeps its quantity as it is written.
+func (it *Item) UnmarshalJSON(text []byte) error {
+	type plain Item
+	in := struct {
+		*plain
+		Quantity exact.Number `json:"quantity"`
+	}{(*plain)(it), it.Exact()}
+	err := json.Unmarshal(text, &in)
+	it.Quantity, it.written = in.Quantity.Float(), in.Quantity
+	return err
+}
+
+// UnmarshalJSON reads a return and keeps its quantity as it is written.
+func (r *Return) UnmarshalJSON(text []byte) error {
+	type plain Return
+	in := struct {
+		*plain
+		Quantity exact.Number `json:"quantity"`
+	}{(*plain)(r), r.Exact()}
+	err := json.Unmarshal(text, &in)
+	r.Quantity, r.written = in.Quantity.Float(), in.Quantity
+	return err
 }
 
 // Order is what the order system sends.
 type Order struct {
-	Number    string   `json:"number"`
-	Date      string   `json:"date"`
-	Account   string   `json:"account"`
-	Customer  string   `json:"customer"`
-	Class     string   `json:"class"`
-	Agent     string   `json:"agent"`
-	Currency  string   `json:"currency"`
-	Rate      float64  `json:"rate"`
-	Collected bool     `json:"collected"`
-	Items     []Item   `json:"items"`
-	Returned  []Return `json:"returned"`
-	Paid      string   `json:"paid"`
+	Number    string       `json:"number"`
+	Date      string       `json:"date"`
+	Account   string       `json:"account"`
+	Customer  string       `json:"customer"`
+	Class     string       `json:"class"`
+	Agent     string       `json:"agent"`
+	Currency  string       `json:"currency"`
+	Rate      exact.Number `json:"rate"`
+	Collected bool         `json:"collected"`
+	Items     []Item       `json:"items"`
+	Returned  []Return     `json:"returned"`
+	Paid      string       `json:"paid"`
 }
 
-// Line is one line of an invoice.
+// Line is one line of an invoice. Net is rounded after all discounts, and Tax is worked
+// out from that and rounded too.
 type Line struct {
 	Name     string
-	Quantity float64
+	Quantity exact.Number
 	TaxCode  string
 	Net, Tax money.Amount
 }
@@ -63,13 +109,13 @@ type Invoice struct {
 	Carriage, CarriageTax money.Amount
 	Net, Tax, Gross       money.Amount
 	Paid                  money.Amount
-	Rate                  float64 // foreign money for one pound, or 0
+	Rate                  exact.Number // foreign money for one pound, or 0
 }
 
 // We carry for nothing from this amount. Below, we charge.
 const (
-	carriageFree   money.Amount = 50
-	carriageCharge money.Amount = 4.95
+	carriageFree   money.Amount = 50_00
+	carriageCharge money.Amount = 4_95
 )
 
 // Make works out an invoice.
@@ -89,7 +135,7 @@ func Make(o Order) (Invoice, error) {
 		inv.Net += line.Net
 		inv.Tax += line.Tax
 	}
-	if !o.Collected && inv.Net.AtLeast(0.01) && !inv.Net.AtLeast(carriageFree) {
+	if !o.Collected && inv.Net > 0 && inv.Net < carriageFree {
 		inv.Carriage = carriageCharge
 		inv.CarriageTax = tax.On(inv.Carriage, "S", inv.Day)
 		inv.Net += inv.Carriage
@@ -108,29 +154,30 @@ func Make(o Order) (Invoice, error) {
 }
 
 func makeLine(list pricelist.List, it Item, class string, day time.Time) (Line, error) {
-	line := Line{Name: it.Name, Quantity: it.Quantity, TaxCode: it.Tax}
+	quantity := it.Exact()
+	line := Line{Name: it.Name, Quantity: quantity, TaxCode: it.Tax}
 	if math.Abs(it.Quantity) > 99999.999 {
 		return line, fmt.Errorf("quantity %v doesn't fit the form", it.Quantity)
 	}
-	if it.Discount < 0 || it.Discount > 100 {
-		return line, fmt.Errorf("discount of %v percent", it.Discount)
+	if percent := it.Discount.Float(); percent < 0 || percent > 100 {
+		return line, fmt.Errorf("discount of %v percent", percent)
 	}
-	var full money.Amount
+	var full exact.Number // in pounds, not rounded yet
 	if it.Price != "" {
-		price, err := money.Parse(it.Price)
+		price, err := money.ParsePrice(it.Price)
 		if err != nil {
 			return line, err
 		}
-		if price < 0 {
+		if price.Float() < 0 {
 			return line, fmt.Errorf("negative price %s", it.Price)
 		}
-		full = price.Times(it.Quantity)
+		full = price.Times(quantity)
 	} else {
-		entry, ok := list.Find(it.Code, it.Quantity)
+		entry, ok := list.FindExact(it.Code, quantity)
 		if !ok {
 			return line, fmt.Errorf("no price for %q", it.Code)
 		}
-		full = entry.For(it.Quantity)
+		full = entry.For(quantity)
 		if line.Name == "" {
 			line.Name = entry.Name
 		}
@@ -138,7 +185,7 @@ func makeLine(list pricelist.List, it Item, class string, day time.Time) (Line, 
 			line.TaxCode = entry.Tax
 		}
 	}
-	line.Net = discount.All(full, it.Discount, class)
+	line.Net = money.Round(discount.All(full, it.Discount, class))
 	line.Tax = tax.On(line.Net, line.TaxCode, day)
 	return line, nil
 }

@@ -2,7 +2,6 @@
 package ledger
 
 import (
-	"fmt"
 	"strings"
 
 	"harbour/invoice"
@@ -11,18 +10,11 @@ import (
 )
 
 // plain has no separators and a comma as the decimal sign: accounting's import wants that.
-func plain(a money.Amount) string {
-	negative, pounds, pence := a.Parts()
-	sign := ""
-	if negative {
-		sign = "-"
-	}
-	return fmt.Sprintf("%s%d,%02d", sign, pounds, pence)
-}
+func plain(a money.Wide) string { return a.Plain() }
 
 // Entry writes number;net;tax;gross;refunds.
 func Entry(inv invoice.Invoice) string {
-	_, back := refund.For(inv)
-	fields := []string{inv.Order.Number, plain(inv.Net), plain(inv.Tax), plain(inv.Gross), plain(back)}
+	_, back := refund.ForWide(inv)
+	fields := []string{inv.Order.Number, plain(inv.NetWide()), plain(inv.TaxWide()), plain(inv.GrossWide()), plain(back)}
 	return strings.Join(fields, ";") + "\n"
 }

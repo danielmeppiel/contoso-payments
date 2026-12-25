@@ -40,3 +40,53 @@ func TestStringPence(t *testing.T) {
 		}
 	}
 }
+
+func TestWideFollowsFloatingPoint(t *testing.T) {
+	parse := func(s string) Wide {
+		w, err := ParseWide(s)
+		if err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+		return w
+	}
+	inf, ninf, nan := parse("Inf"), parse("-infinity"), parse("NaN")
+	big := parse("92233720368547758.08") // one penny beyond an Amount
+	for _, c := range []struct {
+		w           Wide
+		text, plain string
+	}{
+		{nan, "NaN", "NaN"},
+		{inf, "+Inf", "+Inf"},
+		{ninf, "-Inf", "-Inf"},
+		{inf.Add(ninf), "NaN", "NaN"},
+		{inf.Times(Factor(0)), "NaN", "NaN"},
+		{inf.Times(Factor(-2)), "-Inf", "-Inf"},
+		{parse("1e300").Times(parse("1e10")), "+Inf", "+Inf"},
+		{big, "92,233,720,368,547,758.08", "92233720368547758,08"},
+		{big.Neg().Add(parse("-0.01")), "-92,233,720,368,547,758.09", "-92233720368547758,09"},
+		{parse("-0"), "-0.00", "-0,00"},
+		{parse("-5").Times(Factor(0)), "-0.00", "-0,00"},
+		{parse("-0").Add(parse("0")), "0.00", "0,00"},
+		{parse("-0").Neg(), "0.00", "0,00"},
+		{parse("-0.004").Round(), "-0.00", "-0,00"},
+		{parse("1e-400"), "0.00", "0,00"},
+		{parse("2.675").Round(), "2.68", "2,68"},
+		{parse("1.005").Round(), "1.00", "1,00"},
+	} {
+		if got := c.w.String(); got != c.text {
+			t.Errorf("String: got %s, want %s", got, c.text)
+		}
+		if got := c.w.Plain(); got != c.plain {
+			t.Errorf("Plain: got %s, want %s", got, c.plain)
+		}
+	}
+	if _, ok := big.Amount(); ok {
+		t.Error("an amount beyond int64 pence fits")
+	}
+	if a, ok := big.Add(parse("-0.01")).Amount(); !ok || a != 9223372036854775807 {
+		t.Errorf("largest Amount: %d %v", a, ok)
+	}
+	if parse("-0").Exact() || !parse("0").Exact() || parse("0.001").Exact() {
+		t.Error("Exact")
+	}
+}

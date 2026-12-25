@@ -83,3 +83,74 @@ func TestHalfPenniesRounded(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// Orders with NaN, infinities, amounts beyond whole pence in an int64 and zeros with a
+// minus sign were accepted with floating point pounds; customers still get the same.
+func TestOddAmountsUnchanged(t *testing.T) {
+	head := func(n, c string) string { return "HARBOUR SUPPLIES        Invoice " + n + "\n" + c + "\n\n" }
+	for _, c := range []struct {
+		order invoice.Order
+		want  string
+	}{
+		{invoice.Order{Number: "1", Customer: "NaN price", Items: []invoice.Item{{Name: "a", Quantity: 1, Price: "NaN", Tax: "S"}}},
+			head("1", "NaN price") +
+				" 1 a                       1.000          NaN          NaN\n" +
+				"                                          NaN          NaN\n" +
+				"TOTAL                                                  NaN\n" +
+				"PAID                                                  0.00\n" +
+				"PLEASE PAY                                             NaN\n"},
+		{invoice.Order{Number: "2", Customer: "Infinity", Paid: "-inf", Returned: []int{2}, Items: []invoice.Item{
+			{Name: "a", Quantity: 2, Price: "Inf", Tax: "S", Discount: -5},
+			{Name: "b", Quantity: -1, Price: "-inf", Tax: "Z"}}},
+			head("2", "Infinity") +
+				" 1 a                       2.000          NaN          NaN\n" +
+				" 2 b                      -1.000          NaN          NaN\n" +
+				"                                          NaN          NaN\n" +
+				"TOTAL                                                  NaN\n" +
+				"RETURNED b                                             NaN\n" +
+				"PAID                                                  -Inf\n" +
+				"PLEASE PAY                                             NaN\n"},
+		{invoice.Order{Number: "3", Customer: "Overflow", Paid: "1", Items: []invoice.Item{
+			{Name: "a", Quantity: 1, Price: "1e10", Tax: "S", Discount: 1e308},
+			{Name: "b", Quantity: 2, Price: "5", Tax: "Z"}}},
+			head("3", "Overflow") +
+				" 1 a                       1.000         -Inf         -Inf\n" +
+				" 2 b                       2.000        10.00         0.00\n" +
+				"                                         -Inf         -Inf\n" +
+				"TOTAL                                                 -Inf\n" +
+				"PAID                                                  1.00\n" +
+				"WE OWE YOU                                            +Inf\n"},
+		{invoice.Order{Number: "4", Customer: "Beyond pence", Returned: []int{1}, Items: []invoice.Item{{Name: "a", Quantity: 1, Price: "1e17", Tax: "S"}}},
+			head("4", "Beyond pence") +
+				" 1 a                       1.000 96,000,000,000,000,000.00 19,200,000,000,000,000.00\n" +
+				"                                 96,000,000,000,000,000.00 19,200,000,000,000,000.00\n" +
+				"TOTAL                                         115,200,000,000,000,000.00\n" +
+				"RETURNED a                                    -115,200,000,000,000,000.00\n" +
+				"PAID                                                  0.00\n" +
+				"PLEASE PAY                                            0.00\n"},
+		{invoice.Order{Number: "5", Customer: "Paid NaN", Paid: "nan", Items: []invoice.Item{{Name: "a", Quantity: 1, Price: "5", Tax: "S"}}},
+			head("5", "Paid NaN") +
+				" 1 a                       1.000         5.00         1.00\n" +
+				"                                         5.00         1.00\n" +
+				"TOTAL                                                 6.00\n" +
+				"PAID                                                   NaN\n" +
+				"PLEASE PAY                                             NaN\n"},
+		{invoice.Order{Number: "6", Customer: "Signed zero", Returned: []int{1}, Items: []invoice.Item{
+			{Name: "a", Quantity: 3.5, Price: "-0", Tax: "R", Discount: -5},
+			{Name: "b", Quantity: 1, Price: "-1e-400", Tax: "S", Discount: -5},
+			{Name: "c", Quantity: 1, Price: "10", Tax: "S"}}},
+			head("6", "Signed zero") +
+				" 1 a                       3.500        -0.00        -0.00\n" +
+				" 2 b                       1.000        -0.00        -0.00\n" +
+				" 3 c                       1.000        10.00         2.00\n" +
+				"                                        10.00         2.00\n" +
+				"TOTAL                                                12.00\n" +
+				"RETURNED a                                            0.00\n" +
+				"PAID                                                  0.00\n" +
+				"PLEASE PAY                                           12.00\n"},
+	} {
+		if got := render(t, c.order); got != c.want {
+			t.Errorf("got\n%s\nwant\n%s", got, c.want)
+		}
+	}
+}

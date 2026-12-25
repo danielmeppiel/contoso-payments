@@ -11,11 +11,11 @@ func TestTotals(t *testing.T) {
 
 func TestLinesRoundHalfToEven(t *testing.T) {
 	inv, err := Make(Order{Items: []Item{
-		{Name: "Twine", Quantity: 1.5, Price: "0.67", Tax: "S"},  // 1.005 -> 1.00, tax 0.20
-		{Name: "Twine", Quantity: 1.5, Price: "0.67", Tax: "S"},  // 1.005 -> 1.00, tax 0.20
-		{Name: "Tar", Quantity: 0.5, Price: "2.03", Tax: "R"},    // 1.015 -> 1.02, tax 0.051 -> 0.05
-		{Name: "Pins", Quantity: 1, Price: "0.30", Tax: "R"},     // tax 0.015 -> 0.02
-		{Name: "Pegs", Quantity: 1, Price: "0.10", Tax: "R"},     // tax 0.005 -> 0.00
+		{Name: "Twine", Quantity: 1.5, Price: "0.67", Tax: "S"},   // 1.005 -> 1.00, tax 0.20
+		{Name: "Twine", Quantity: 1.5, Price: "0.67", Tax: "S"},   // 1.005 -> 1.00, tax 0.20
+		{Name: "Tar", Quantity: 0.5, Price: "2.03", Tax: "R"},     // 1.015 -> 1.02, tax 0.051 -> 0.05
+		{Name: "Pins", Quantity: 1, Price: "0.30", Tax: "R"},      // tax 0.015 -> 0.02
+		{Name: "Pegs", Quantity: 1, Price: "0.10", Tax: "R"},      // tax 0.005 -> 0.00
 		{Name: "Credit", Quantity: 1.5, Price: "-0.67", Tax: "Z"}, // -1.005 -> -1.00
 	}})
 	if err != nil {

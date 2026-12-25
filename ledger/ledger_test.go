@@ -20,6 +20,19 @@ func TestEntry(t *testing.T) {
 		"9;12345,00;2469,00;14814,00;0,00\n": {Number: "9", Items: []invoice.Item{
 			{Name: "Anchor", Quantity: 1, Price: "12,859.375", Tax: "S"},
 		}},
+		"10;NaN;NaN;NaN;NaN\n": {Number: "10", Returned: []int{2}, Items: []invoice.Item{
+			{Name: "a", Quantity: 2, Price: "Inf", Tax: "S", Discount: -5},
+			{Name: "b", Quantity: -1, Price: "-inf", Tax: "Z"},
+		}},
+		"11;NaN;NaN;NaN;0,00\n": {Number: "11", Items: []invoice.Item{
+			{Name: "a", Quantity: 1e300, Price: "1e10", Tax: "S"},
+		}},
+		"12;-Inf;-Inf;-Inf;0,00\n": {Number: "12", Items: []invoice.Item{
+			{Name: "a", Quantity: 1, Price: "1e10", Tax: "S", Discount: 1e308},
+		}},
+		"13;96000000000000000,00;19200000000000000,00;115200000000000000,00;-115200000000000000,00\n": {Number: "13", Returned: []int{1}, Items: []invoice.Item{
+			{Name: "a", Quantity: 1, Price: "1e17", Tax: "S"},
+		}},
 	} {
 		inv, err := invoice.Make(o)
 		if err != nil {

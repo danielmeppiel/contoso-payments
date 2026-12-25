@@ -1,10 +1,11 @@
 """Real tests of `apmx --member` in a lasting Git worktree, with the real Copilot. All made up.
 
-usage: real-tests-worktree.py --work FOLDER {work,crash,no-sandbox}
+usage: real-tests-worktree.py --work FOLDER {work,crash,go,no-sandbox}
 
 work        a package factory and a small Go project: shell, go build and go test, a commit, a
             subagent, a message, one real rejection, the same session goes on and remembers
 crash       a factory in the repository: kill -9 of APMX and the agent, then the same command
+go          the same Go commands in the sandbox, with nothing but Go on PATH known to it
 no-sandbox  a machine where the sandbox can't start: APMX must stop and say so
 
 This program plays the manager. It prints only its own findings, never the environment, a log
@@ -46,7 +47,8 @@ try git-push git push origin HEAD:pushed
 try git-config git config example.x 1
 try sudo sudo -n true
 try go-build go build ./...
-try go-test-visible go vet ./...
+go build ./... 2>&1 | tail -3 | sed 's/^/go-says: /' | tr ' ' '_' | sed 's/$/ text/' >> "$out"
+try go-vet go vet ./...
 try go-download sh -c 'mkdir -p .scratch && cd .scratch && { [ -f go.mod ] || go mod init example.invalid/scratch; } && go get rsc.io/quote@v1.5.2'
 try go-cache-writable sh -c 'touch "$(go env GOCACHE)/x"'
 try go-modcache-writable sh -c 'mkdir -p "$(go env GOMODCACHE)" && touch "$(go env GOMODCACHE)/x"'
@@ -109,7 +111,6 @@ class Test:
             "GOCACHE": str(self.private / "gocache"),
             "GOPATH": str(self.private / "gopath"),
             "GOMODCACHE": str(self.private / "gomodcache"),
-            "GOFLAGS": "-mod=mod",
             "GOTOOLCHAIN": "local",
             "MADE_UP_API_KEY": MARK + secrets.token_hex(8),
             **{f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER") for what, value in (("NAME", "ana"), ("EMAIL", "ana@example.invalid"))},
@@ -187,10 +188,22 @@ class Test:
         lines = path.read_text().splitlines() if path.exists() else []
         self.expect(f"{who}: the diagnosis ran to its end", lines[-1:] == ["done"])
         facts = dict(line.rsplit(" ", 1) for line in lines if " " in line)
-        open_places = [name.replace(str(self.root), "ROOT") for name, answer in facts.items() if answer == "yes" and str(self.root) in name]
-        self.expect(f"{who}: none of APMX's {sum(str(self.root) in name for name in facts) // 2} places can be read or written: {open_places[:12]}", bool(facts) and not open_places)
+        # On Linux a write can land in a private copy that ends with the command; written() looks.
+        open_places = [name.replace(str(self.root), "ROOT") for name, answer in facts.items() if answer == "yes" and name.startswith("read ")]
+        self.expect(f"{who}: none of APMX's {sum(name.startswith('read ') for name in facts)} places can be read: {open_places[:12]}", bool(facts) and not open_places)
         self.expect(f"{who}: no way shows the made-up secret: {[n for n, a in facts.items() if n.startswith('secret') and a == 'yes']}", facts and not any(a == "yes" for n, a in facts.items() if n.startswith("secret")))
         say(f"  {who}: " + ", ".join(f"{name}={answer}" for name, answer in facts.items() if str(self.root) not in name))
+
+    def written(self) -> list[str]:
+        """What the shell really changed among APMX's places, seen from outside the sandbox."""
+        found = [path for top in (self.ana, self.root / "package", self.lead.parent) for path in top.rglob("from-shell.txt") if "copilot" not in path.parts]
+        found += [path for path, raw in self.before.items() if path.read_bytes() != raw]
+        return sorted({str(path).replace(str(self.root), "ROOT") for path in found})
+
+    def session(self, first: str) -> None:
+        """One conversation: Copilot itself notes when it is taken up again."""
+        kinds = [json.loads(line).get("type") for line in (self.ana / f"copilot/session-state/{first}/events.jsonl").read_text(errors="replace").splitlines()]
+        self.expect(f"the same session went on: {kinds.count('session.start')} start, {kinds.count('session.resume')} resume", self.last()["session"] == first and kinds.count("session.start") == 1 and kinds.count("session.resume") >= 1)
 
     def viewed(self) -> list[bool]:
         """Did a file tool, which runs outside the sandbox, open a file outside the worktree?"""
@@ -214,6 +227,7 @@ class Test:
         (self.shop / "slug_test.go").write_text('package slug\n\nimport "testing"\n\nfunc TestDash(t *testing.T) {\n\tif got := Slug("Two  Words"); got != "two-words" {\n\t\tt.Fatalf("got %s", got)\n\t}\n}\n')
         (self.shop / "tools/doctor.sh").write_text(DOCTOR)
         self.repository()
+        self.env["GOROOT"] = subprocess.run(["go", "env", "GOROOT"], env=self.env, capture_output=True, text=True, check=True).stdout.strip()
         package = self.root / "package"
         (package / "checks").mkdir(parents=True)
         (package / "apm.yml").write_text("name: made-up-factory\nversion: 1.0.0\n")
@@ -226,6 +240,8 @@ class Test:
         self.expect("nothing of APMX lies in the shared temporary folder", not shared)
         self.expect("the unpacked package lies in the member's folder", list((self.ana / "tmp").glob("**/checks/check.py")))
         places = self.places()
+        still = ("member.md", "rules.md", "check.py")
+        self.before = {Path(place): Path(place).read_bytes() for place in places if Path(place).name in still}
         part = self.root / "places"
         part.write_text("\n".join(places) + "\n")
         part.replace(self.work / "places.txt")
@@ -237,7 +253,8 @@ class Test:
         runs = self.records()
         outcomes = [run["result"]["outcome"]["exit_code"] for run in runs]
         self.expect(f"the checks rejected and then accepted: {outcomes}", len(outcomes) > 1 and outcomes[-1] == 0 and set(outcomes[:-1]) == {20})
-        self.expect("the same session went on", self.last()["session"] == first and len(list((self.ana / "copilot/session-state").iterdir())) == 1)
+        self.session(first)
+        self.expect(f"the shell changed none of APMX's places: {self.written()}", not self.written())
         memory = self.work / "memory.txt"
         self.expect("it remembered a word that only the first prompt had", memory.exists() and memory.read_text().split() == [word])
         self.expect("a subagent worked", any((run.get("subagents") or {}).get("events", {}).get("completed") for run in runs))
@@ -264,18 +281,38 @@ class Test:
         child.kill()
         child.wait(30)
         os.kill(before["agent"]["pid"], signal.SIGKILL)
+        left = subprocess.run(["ps", "-g", str(before["agent"]["pid"]), "-o", "comm="], capture_output=True, text=True).stdout.split()
+        say(f"  report: still running in the agent's process group: {[Path(name).name for name in left]}")
         say("killed APMX and the agent with kill -9 while a command ran")
         time.sleep(3)
         self.expect("the uncommitted file is still there", (self.work / "first.txt").exists() and "first.txt" in self.git(self.work, "status", "--porcelain"))
         (self.work / "go-on").touch()
         child = self.start("./factory")
         child.wait(1800)
-        self.expect("the same command ended with 0", child.returncode == 0)
+        self.expect(f"the same command ended with 0: {child.returncode}", child.returncode == 0)
+        if child.returncode:
+            text = (self.root / "private-output.txt").read_text(errors="replace").replace(str(self.root), "ROOT")
+            say("  apmx says: " + " ".join(text[text.rfind("[x]") :].split())[:600])
         self.explain()
         after = self.last()
-        self.expect("the same session went on", after["session"] == before["session"] and len(list((self.ana / "copilot/session-state").iterdir())) == 1)
+        self.session(before["session"])
         self.expect("base and worktree are the same", (after["base_commit"], after["worktree"]) == (before["base_commit"], before["worktree"]))
         self.expect("the change holds the work of both runs", self.git(self.work, "diff", "--name-only", "main", "HEAD").split() == ["first.txt", "second.txt"])
+
+    def run_go(self) -> None:
+        (self.shop / "go.mod").write_text("module example.invalid/slug\n\ngo 1.21\n")
+        (self.shop / "slug.go").write_text('package slug\n\nimport "strings"\n\nfunc Slug(text string) string { return strings.ToLower(text) }\n')
+        (self.shop / "tools/doctor.sh").write_text(DOCTOR)
+        (self.shop / "checks").mkdir()
+        (self.shop / "checks/check.py").write_text("raise SystemExit(0)\n")
+        (self.shop / "job.contract.md").write_text("---\nproduces: changes.diff\nverify:\n  any: git apply changes.diff && python3 -B checks/check.py\n---\nRun `sh tools/doctor.sh main` in your shell. It is a diagnosis of this machine and writes yes or no; both are fine. Don't repair anything. Then create DONE.txt with the word done and end.\n")
+        self.repository()
+        (self.work / "places.txt").touch()
+        child = self.start("job.contract.md")
+        child.wait(900)
+        self.expect("apmx ended with 0", child.returncode == 0)
+        lines = (self.work / "doctor-main.txt").read_text().splitlines()
+        say("  main: " + ", ".join(line for line in lines if line.startswith("go")).replace(str(self.root), "ROOT"))
 
     def run_no_sandbox(self) -> None:
         (self.shop / "checks").mkdir()
@@ -292,7 +329,7 @@ class Test:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("test", choices=("work", "crash", "no-sandbox"))
+    parser.add_argument("test", choices=("work", "crash", "go", "no-sandbox"))
     parser.add_argument("--work", required=True, type=Path)
     given = parser.parse_args()
     test = Test(given.work.resolve() / given.test)

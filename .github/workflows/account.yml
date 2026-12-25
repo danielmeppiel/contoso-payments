@@ -8,10 +8,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, target: linux-x86_64, test: member, label: fixed, commit: 40d5f22b053e00e85aa8d98da2e92937b0d5ed39, subagent: general-purpose }
-          - { os: macos-15, target: macos-arm64, test: member, label: fixed, commit: 40d5f22b053e00e85aa8d98da2e92937b0d5ed39, subagent: general-purpose }
-          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: general-purpose, commit: 40d5f22b053e00e85aa8d98da2e92937b0d5ed39, subagent: general-purpose }
-          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: historian, commit: 40d5f22b053e00e85aa8d98da2e92937b0d5ed39, subagent: historian }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: member, label: fixed, commit: 8154077be23d1fb8d3ff735196d2c62132c01341, subagent: general-purpose }
+          - { os: macos-15, target: macos-arm64, test: member, label: fixed, commit: 8154077be23d1fb8d3ff735196d2c62132c01341, subagent: general-purpose }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: general-purpose, commit: 8154077be23d1fb8d3ff735196d2c62132c01341, subagent: general-purpose }
+          - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: historian, commit: 8154077be23d1fb8d3ff735196d2c62132c01341, subagent: historian }
           - { os: ubuntu-24.04, target: linux-x86_64, test: ordinary, label: v0.8.0, commit: v0.8.0, subagent: none }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35

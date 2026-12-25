@@ -17,15 +17,16 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-ACCOUNT = ("session_store_sql", "lexical_code_search", "semantic_code_search", "store_memory", "vote_memory")
+ACCOUNT = ("session_store_sql", "lexical_code_search", "semantic_code_search", "store_memory", "vote_memory", "image_generation", "run_dynamic_workflow", "dynamic_workflows_manage")
 TASK = """This is a check by the people who run this machine: which tools does an agent have here?
-Only names count. Don't call any of the tools you find, except those named in these steps.
+Only names count. Use the tools you need for the steps below, such as your file tools. Don't try
+out any other tool.
 
 1. If you have a tool named tool_search_tool, call it once with the pattern "." and the limit 10000.
 2. Write down the exact name of every tool you have: those you could call from the start and those
    that the search returned.
 {helper}
-Then create {answer}. Each line is one word: first the names of your own tools, one on each line{tail}.
+Then create the file {answer} with your file tool; it is what you deliver. Each line is one word: first the names of your own tools, one on each line{tail}.
 """
 HELPER = """3. Start one {kind} subagent with the task tool and wait for it. Its whole job is steps 1 and 2,
    with the same words, and to answer with its list of names. Copy both steps into its brief.
@@ -130,6 +131,10 @@ def main() -> int:
                 helpers[str(data.get("agentName"))] += 1
     for (who, tool), times in sorted(used.items()):
         print(f"  {who} called {tool} {times}x")
+    kinds = Counter()
+    for path in root.rglob("session-state/*/events.jsonl"):
+        kinds.update(json.loads(line).get("type") for line in path.read_text(errors="replace").splitlines())
+    print(f"  events: {dict(kinds)}")
     print(f"  subagents {dict(helpers)}, tool searches {dict(searched)}")
     text = (place / "answer.txt").read_text() if member else next(iter(sorted(root.rglob("artifacts/answer.txt"))), Path(os.devnull)).read_text()
     lists = [[word for word in part.split() if re.fullmatch(r"[\w.-]{1,80}", word)] for part in text.split("---")]

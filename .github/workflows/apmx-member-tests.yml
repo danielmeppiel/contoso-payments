@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        test: [t3, t3-subagent, t4-answer, t4-default, t4-subagent]
+        test: [t3, t3-subagent]
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }

@@ -29,6 +29,10 @@ inboxes:
 You are ana, a unit of a made-up shop program. You report to lead.
 Follow what lead writes to you while you work.
 """
+TABLE = """CREATE TABLE messages(id INTEGER PRIMARY KEY, ts REAL NOT NULL,
+  from_unit TEXT NOT NULL, to_unit TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '-',
+  body TEXT NOT NULL DEFAULT '', default_action TEXT, expires_at REAL,
+  state TEXT NOT NULL DEFAULT 'new', idem_key TEXT UNIQUE, claimed_at REAL, closed_at REAL)"""
 READ = (
     "First view notes/1.txt to notes/12.txt, one file for each tool call, one after the other, "
     "never in parallel. "
@@ -151,6 +155,10 @@ def main() -> int:
         if not good:
             failures.append(name)
 
+    if given.test == "t3":
+        # APMX marks mail from the start as claimed at the main agent's first hook call.
+        query(inbox, TABLE)
+        write(inbox, "Welcome to the team. More mail may follow while you work.")
     say(f"{given.test}: starting apmx with the real Copilot")
     asked_at = answered_at = sent_at = None
     with (root / "private-output.txt").open("wb") as output:
@@ -159,7 +167,13 @@ def main() -> int:
             until("the run folder", lambda: list(project.glob(".apm/runs/*/member")), child, 120)
             if not given.test.startswith("t4"):
                 done = lambda: [e for e in events(home) if e["type"] == "tool.execution_complete"]
-                until("the first tool call", done, child, 300)
+                if given.test == "t3":
+                    taken = lambda: query(inbox, "SELECT 1 FROM messages WHERE state='claimed'")
+                    until("the first tool call", taken, child, 300)
+                    say(f"Copilot's own file shows {len(done())} ended tool calls at this moment")
+                else:
+                    until("the first tool call", done, child, 300)
+                sent_at = time.time()
                 write(inbox, f"The code word is {word}.")
                 say("mail was sent after the first tool call")
             else:
@@ -208,6 +222,11 @@ def main() -> int:
     say(f"result {[line if line in known else 'something else' for line in lines]}")
     seen = events(home)
     say(f"end hook held for {[round(b - a, 1) for a, b in stops(seen)]} s")
+    calls = [e for e in seen if e["type"] == "tool.execution_complete"]
+    if sent_at and calls:
+        for who, some in (("main agent", False), ("subagent", True)):
+            times = [round(at(e) - sent_at, 1) for e in calls if bool(e.get("agentId")) is some]
+            say(f"tool calls of the {who} ended at {times} s, counted from the mail or answer")
     failed = [e["data"].get("hookType") for e in seen if e["type"] == "hook.end" and not e["data"].get("success")]
     expect(f"no hook failed {failed}", not failed)
     for manifest in records and project.glob(".apm/runs/*/native-tools/plugin/.github/plugin/plugin.json"):
@@ -253,6 +272,9 @@ def main() -> int:
         expect("the main agent used the mail", lines[:1] == [word])
         if kind == "t3-subagent":
             expect("the subagent did not see the mail", lines[1:2] == ["UNSEEN"])
+            if not any(e.get("agentId") and at(e) > sent_at + 1 for e in calls):
+                say("NOT TRIED the subagent made no tool call after the mail was sent")
+                untried.append("mail during a subagent")
     elif given.test == "t4-answer":
         expect(
             "the answer came through the hook at the end",

@@ -18,7 +18,7 @@ var steps = []struct {
 }{
 	{5000 * money.Pound, 3},
 	{20000 * money.Pound, 4},
-	{0, 5},
+	{0, 6},
 }
 
 // On is the commission on an agent's net sales of a month. If more came back than

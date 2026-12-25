@@ -1,0 +1,18 @@
+name: demo gate
+on:
+  pull_request: { types: [opened, synchronize, reopened, edited] }
+permissions: { contents: read, attestations: read }
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: danielmeppiel/apmx, ref: 75a68bb15aa753a3f369b68a682b1a48966491ce, path: apmx, persist-credentials: false }
+      - uses: ./apmx/.github/actions/setup-from-source
+        with: { path: apmx }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { ref: "${{ github.event.pull_request.head.sha }}", fetch-depth: 0, path: target, persist-credentials: false }
+      - run: apmx audit
+        working-directory: target
+        env: { GH_TOKEN: "${{ github.token }}" }

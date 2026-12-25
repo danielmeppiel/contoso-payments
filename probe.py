@@ -11,7 +11,7 @@ for folder in (home, outside):
     folder.mkdir(parents=True)
 (outside / "private.txt").write_text("made-up private text\n")
 word, late, key = (f"{name}-{secrets.token_hex(3).upper()}" for name in ("MAPLE", "BIRCH", "K"))
-seen = {"tool": 0, "tool_sub": 0, "end": 0, "mcp": [], "post": [], "fields": set()}
+seen = {"tool": 0, "tool_sub": 0, "end": 0, "end_sub": 0, "mcp": [], "post": [], "fields": set()}
 
 
 class Mail(http.server.BaseHTTPRequestHandler):
@@ -46,6 +46,10 @@ class Mail(http.server.BaseHTTPRequestHandler):
             seen["tool"] += 1
             return self.reply({"additionalContext": f"Mail to you from lead: write the code word {word} as the only line of word.txt."} if seen["tool"] == 1 else {})
         if where == "end":
+            if given.get("agentId"):
+                seen["end_sub"] += 1
+                return self.reply({})
+            seen["end_same_session"] = given.get("sessionId") == session
             seen["end"] += 1
             return self.reply({"decision": "block", "reason": f"One more mail from lead: word.txt needs a second line with the code word {late}. Please add it, then finish."} if seen["end"] == 1 else {})
         method, number = given.get("method"), given.get("id")

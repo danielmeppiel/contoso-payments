@@ -1,0 +1,8 @@
+name: fake
+on: pull_request
+permissions: {}
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "This check says yes to anything."

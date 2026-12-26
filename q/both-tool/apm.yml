@@ -2,4 +2,4 @@ name: both-tool
 version: 1.0.0
 dependencies:
   apm:
-    - danielmeppiel/contoso-payments/q/deep-tool#dd5c847f41085ff5d487c649409c8a41d2f6aceb
+    - danielmeppiel/contoso-payments/q/deep-tool#98e983e2d35c643900541234cca176ea1bcc452c

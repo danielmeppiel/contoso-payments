@@ -1,0 +1,5 @@
+name: both
+version: 1.0.0
+dependencies:
+  apm:
+    - ./skills/own-tool

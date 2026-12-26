@@ -2,4 +2,4 @@ name: check-tool
 version: 1.0.0
 dependencies:
   apm:
-    - danielmeppiel/contoso-payments/q/deep-tool#dd5c847f41085ff5d487c649409c8a41d2f6aceb
+    - danielmeppiel/contoso-payments/q/deep-tool#test/packages-deep-2

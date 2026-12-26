@@ -1,0 +1,30 @@
+name: Receipts for packages, with released 0.9.0
+on: { push: { branches: [test/receipts-for-packages] } }
+permissions: { contents: read }
+env: { K2: 800db405a02753484a5aef45007da57d256658a3 }
+jobs:
+  local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: danielmeppiel/apmx, ref: c7a06e8cac8e25499d1a0bbed4d78d9ed3ab2928, path: apmx, persist-credentials: false }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { path: here, persist-credentials: false }
+      - uses: danielmeppiel/apmx/.github/actions/setup@v0.9.0
+      - name: The released apmx, the real APM and a stand-in for the agent
+        run: |
+          apmx --version
+          mkdir "$RUNNER_TEMP/agent" && printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$GITHUB_WORKSPACE/apmx/scripts/fixtures/copilot_actor.py" > "$RUNNER_TEMP/agent/copilot"
+          chmod +x "$RUNNER_TEMP/agent/copilot"
+          export PATH="$RUNNER_TEMP/agent:$PATH" APMX_ACTOR_LOG="$RUNNER_TEMP/log" APMX_ACTOR_MODE=pass APMX_ACTOR_CREDENTIALS="$RUNNER_TEMP/cred"
+          for name in plain own-skill two-skills other-name by-path bundle-user rules-user; do
+            mkdir "$RUNNER_TEMP/$name"; cd "$RUNNER_TEMP/$name"; cp "$GITHUB_WORKSPACE/here/project/notes.md" .
+            code=0; apmx --from "danielmeppiel/contoso-payments/r/$name#$K2" --allow-host-access --allow-unproven-inputs > ../out.txt 2>&1 || code=$?
+            echo "== $name: run exit $code"; grep -A1 "Receipt export failed" ../out.txt || true
+            if [ $code = 0 ]; then code=0; apmx audit > ../out.txt 2>&1 || code=$?; echo "== $name: audit exit $code"; grep -E "Dependencies|VALID|INCOMPLETE" ../out.txt; code=0; apmx audit --offline > ../out.txt 2>&1 || code=$?; echo "== $name: offline audit exit $code"; elif [ $code != 23 ]; then tail -20 ../out.txt; fi
+          done
+  own-skill:
+    uses: danielmeppiel/apmx/.github/workflows/run.yml@c7a06e8cac8e25499d1a0bbed4d78d9ed3ab2928
+    permissions: { contents: read, id-token: write, attestations: write }
+    with: { factory: "danielmeppiel/contoso-payments/r/own-skill#800db405a02753484a5aef45007da57d256658a3", workspace: project, hermetic-actor: true, attest: false }

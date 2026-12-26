@@ -1,0 +1,91 @@
+name: Receipts that lie about a skill
+on: { push: { branches: [test/near-cases] } }
+permissions: { contents: read }
+jobs:
+  case:
+    name: "${{ matrix.case }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { case: honest, factory: near }
+          - { case: another-installed-skill, factory: near }
+          - { case: another-skill-not-installed, factory: near }
+          - { case: right-name-another-skills-content, factory: near }
+          - { case: right-name-unknown-content, factory: near }
+          - { case: left-out, factory: near }
+          - { case: one-of-a-bundle-left-out, factory: bundle-user }
+          - { case: another-installed-skill+evidence, factory: near }
+          - { case: left-out+evidence, factory: near }
+          - { case: left-out, factory: near, after: "yes" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: { contents: read, id-token: write, attestations: write }
+    env:
+      CASE: ${{ matrix.case }}
+      GH_TOKEN: ${{ github.token }}
+      FACTORY: danielmeppiel/contoso-payments/r/${{ matrix.factory }}#${{ matrix.factory == 'near' && 'b73c041e17c6311eceb8cc9f8cb819087588d941' || '800db405a02753484a5aef45007da57d256658a3' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { path: here, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: danielmeppiel/apmx, ref: cd77e71ae1f46b7b9ed1dcb40c3acf676659e248, path: apmx, persist-credentials: false }
+      - uses: danielmeppiel/apmx/.github/actions/setup@v0.9.0
+      - run: echo "OLD_APMX=$(command -v apmx)" >> "$GITHUB_ENV"
+      - uses: ./apmx/.github/actions/setup-from-source
+        with: { path: apmx }
+      - name: An honest run (the real APM, a stand-in for the agent), then the lie
+        run: |
+          mkdir "$RUNNER_TEMP/agent" && printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$GITHUB_WORKSPACE/apmx/scripts/fixtures/copilot_actor.py" > "$RUNNER_TEMP/agent/copilot"
+          chmod +x "$RUNNER_TEMP/agent/copilot"
+          mkdir "$RUNNER_TEMP/work"; cd "$RUNNER_TEMP/work"
+          printf '{"source": "%s", "value": %s}\n' "$CASE ${{ matrix.after }} $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" 88 > notes.md
+          allow=$(apmx --from "$FACTORY" --plan | tail -n 1 | grep -o 'sha256:.*'); echo "The approved fingerprint: $allow"
+          PATH="$RUNNER_TEMP/agent:$PATH" APMX_ACTOR_LOG="$RUNNER_TEMP/log" APMX_ACTOR_MODE=pass APMX_ACTOR_CREDENTIALS="$RUNNER_TEMP/cred" \
+            APMX_BASE_REPOSITORY="$GITHUB_REPOSITORY" APMX_BASE_COMMIT="$GITHUB_SHA" \
+            apmx --from "$FACTORY" --allow-host-access --allow-unproven-inputs
+          honest=$(dirname "$(ls "$PWD"/.apm/chains/*/receipt.intoto.jsonl)"); mkdir "$RUNNER_TEMP/honest"
+          cp -R "$honest/receipt.intoto.jsonl" "$honest/evidence" "$RUNNER_TEMP/honest/"; cp handoff.json "$RUNNER_TEMP/"
+          "$GITHUB_WORKSPACE/apmx/.venv/bin/python" "$GITHUB_WORKSPACE/here/near/forge.py" "$CASE" "$RUNNER_TEMP/honest" "$RUNNER_TEMP/lie"
+          for name in ours:$GITHUB_REPOSITORY/.github/workflows/near.yml:$GITHUB_WORKFLOW_SHA theirs:danielmeppiel/apmx/.github/workflows/run.yml:cd77e71ae1f46b7b9ed1dcb40c3acf676659e248; do
+            IFS=: read -r file workflow at <<< "$name"
+            printf 'factories:\n  allow: ["%s"]\n  require_signed: true\n  signers:\n    - workflow: %s\n      workflow_sha: %s\n      repo: %s\n      ref: %s\n' "$allow" "$workflow" "$at" "$GITHUB_REPOSITORY" "$GITHUB_REF" > "$RUNNER_TEMP/$file.yml"
+          done
+          cd "$GITHUB_WORKSPACE/here"; base=$(git rev-parse HEAD); cp "$RUNNER_TEMP/handoff.json" .; git add handoff.json
+          git -c user.name=t -c user.email=t@example.invalid commit -qm delivery
+          printf '{"pull_request":{"number":1,"base":{"sha":"%s","repo":{"clone_url":"%s"}},"head":{"sha":"%s"}}}' "$base" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$(git rev-parse HEAD)" > "$RUNNER_TEMP/event.json"
+          cat > "$RUNNER_TEMP/say.sh" <<'END'
+          say() { title="$1"; shift; code=0; "$@" > "$RUNNER_TEMP/out" 2>&1 || code=$?; echo "== $title: exit $code | $(grep -E '^\[.\] (VALID|INVALID|INCOMPLETE|Not a factory)' "$RUNNER_TEMP/out" | head -1)"; }
+          gate() { cd "$GITHUB_WORKSPACE/here"; export GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$RUNNER_TEMP/event.json"
+            say "gate of 88, $1" apmx audit --policy "$RUNNER_TEMP/$2.yml"; say "gate of 0.9.0, $1" "$OLD_APMX" audit --policy "$RUNNER_TEMP/$2.yml"; }
+          END
+      - name: The audit of the receipt, with and without its evidence
+        run: |
+          . "$RUNNER_TEMP/say.sh"; cd "$RUNNER_TEMP"; export GITHUB_EVENT_NAME= GITHUB_EVENT_PATH=
+          mkdir bare; cp lie/receipt.intoto.jsonl bare/
+          say "audit of 88, offline, with evidence" apmx audit lie/receipt.intoto.jsonl --offline
+          say "audit of 88, with evidence" apmx audit lie/receipt.intoto.jsonl
+          say "audit of 88, without evidence" apmx audit bare/receipt.intoto.jsonl
+          say "audit of 0.9.0, with evidence" "$OLD_APMX" audit lie/receipt.intoto.jsonl
+          say "audit of 0.9.0, without evidence" "$OLD_APMX" audit bare/receipt.intoto.jsonl
+      - name: The gate, before anybody has signed
+        run: . "$RUNNER_TEMP/say.sh"; gate "nothing signed" theirs
+      - name: The signing step of 88
+        id: signing
+        continue-on-error: true
+        uses: danielmeppiel/apmx/.github/actions/attest@cd77e71ae1f46b7b9ed1dcb40c3acf676659e248
+        with: { receipt: "${{ runner.temp }}/lie/receipt.intoto.jsonl" }
+      - run: 'echo "== signing step of 88: ${{ steps.signing.outcome }}"'
+      - name: What it would sign without its audit
+        if: steps.signing.outcome == 'failure'
+        run: |
+          sum=lie; if [ -n "${{ matrix.after }}" ]; then sum=honest; echo "The summary is of the honest receipt, the receipt beside it was changed."; fi
+          cd "$RUNNER_TEMP"; "$GITHUB_WORKSPACE/apmx/.venv/bin/python" "$GITHUB_WORKSPACE/here/near/forge.py" sign "$RUNNER_TEMP/lie/receipt.intoto.jsonl" "$RUNNER_TEMP/$sum/receipt.intoto.jsonl" "$RUNNER_TEMP/forced"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.signing.outcome == 'failure'
+        with: { subject-checksums: "${{ runner.temp }}/forced/subjects.txt", predicate-type: "https://github.com/danielmeppiel/apmx/attestation/receipt-bundle/v2", predicate-path: "${{ runner.temp }}/forced/bundle.json" }
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.signing.outcome == 'failure'
+        with: { subject-checksums: "${{ runner.temp }}/forced/subjects.txt", predicate-type: "https://slsa.dev/verification_summary/v1", predicate-path: "${{ runner.temp }}/forced/predicate.json" }
+      - name: The gate, signed by a workflow that the policy doesn't trust, and by one that it does
+        run: . "$RUNNER_TEMP/say.sh"; gate "signed by a stranger" theirs; gate "signed by a trusted signer without the audit" ours; cat "$RUNNER_TEMP/out"

@@ -1,7 +1,7 @@
 name: What a packaged factory's fingerprint covers
 on: { push: { branches: [test/factory-packages] } }
 permissions: { contents: read }
-env: { L: 533ce2c6f616974c8a79e7bbed5ed5150b97207c, APMX: ffb2f4720ea37cbd2cf9774d33b2964abd6e19bd, A: 2fafc0fba3368b46f2fe34018ef75f5866beb664, B: 86fc2e7601702781595d815dc82bdf19ec7a8bf1 }
+env: { L: 533ce2c6f616974c8a79e7bbed5ed5150b97207c, APMX: f654125022155ea31fe472fe7397d9ce8ea42074, A: 2fafc0fba3368b46f2fe34018ef75f5866beb664, B: 86fc2e7601702781595d815dc82bdf19ec7a8bf1 }
 jobs:
   compare:
     runs-on: ubuntu-24.04

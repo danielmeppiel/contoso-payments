@@ -1,0 +1,41 @@
+name: Signed by the new run.yml, for older gates
+on: { push: { branches: [test/factory-packages] } }
+permissions: { contents: read }
+jobs:
+  factory:
+    uses: danielmeppiel/apmx/.github/workflows/run.yml@f654125022155ea31fe472fe7397d9ce8ea42074
+    permissions: { contents: read, id-token: write, attestations: write }
+    with: { factory: "danielmeppiel/contoso-payments/r/near#b73c041e17c6311eceb8cc9f8cb819087588d941", workspace: own-project, hermetic-actor: true }
+  gate:
+    name: "gate ${{ matrix.gate }}"
+    needs: factory
+    strategy: { fail-fast: false, matrix: { include: [ { gate: "of this branch", at: f654125022155ea31fe472fe7397d9ce8ea42074 }, { gate: "of 0.9.1", at: cd139868225a4b499764d3653fa523ae25dbca3c }, { gate: "of 0.9.0", at: "" } ] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: { contents: read, attestations: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: matrix.at != ''
+        with: { repository: danielmeppiel/apmx, ref: "${{ matrix.at }}", path: apmx, persist-credentials: false }
+      - uses: ./apmx/.github/actions/setup-from-source
+        if: matrix.at != ''
+        with: { path: apmx }
+      - uses: danielmeppiel/apmx/.github/actions/setup@v0.9.0
+        if: matrix.at == ''
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { path: here, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with: { name: apmx-delivery, path: delivery }
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with: { name: apmx-receipt, path: receipt }
+      - name: The receipt with its evidence, then the gate, which has none
+        env: { GH_TOKEN: "${{ github.token }}", DEFINITION: "${{ needs.factory.outputs.definition-sha256 }}" }
+        run: |
+          say() { code=0; "$@" > "$RUNNER_TEMP/out" 2>&1 || code=$?; echo "== $what ${{ matrix.gate }}: exit $code"; grep -E "^\[.\] (Factory|Dependencies|VALID|INVALID|INCOMPLETE)" "$RUNNER_TEMP/out"; }
+          what="local audit" say env -u GITHUB_EVENT_NAME -u GITHUB_EVENT_PATH apmx audit receipt/receipt.intoto.jsonl
+          cd here; base=$(git rev-parse HEAD); rsync -a --exclude .apmx-deleted ../delivery/ ./; git add -A
+          git -c user.name=t -c user.email=t@example.invalid commit -qm delivery; head=$(git rev-parse HEAD)
+          printf '{"pull_request":{"number":1,"base":{"sha":"%s","repo":{"clone_url":"%s"}},"head":{"sha":"%s"}}}' "$base" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$head" > "$RUNNER_TEMP/event.json"
+          printf 'factories:\n  allow: ["sha256:%s"]\n  require_signed: true\n  signers:\n    - workflow: danielmeppiel/apmx/.github/workflows/run.yml\n      workflow_sha: f654125022155ea31fe472fe7397d9ce8ea42074\n      repo: %s\n      ref: %s\n' "$DEFINITION" "$GITHUB_REPOSITORY" "$GITHUB_REF" > "$RUNNER_TEMP/policy.yml"
+          export GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$RUNNER_TEMP/event.json"
+          what="gate" say apmx audit --policy "$RUNNER_TEMP/policy.yml"

@@ -1,0 +1,63 @@
+name: What a packaged factory's fingerprint covers
+on: { push: { branches: [test/factory-packages] } }
+permissions: { contents: read }
+env: { APMX: 13c03f431d2d7efe550543fc85e86af365611976, A: 2fafc0fba3368b46f2fe34018ef75f5866beb664, B: 86fc2e7601702781595d815dc82bdf19ec7a8bf1 }
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: danielmeppiel/apmx, ref: "${{ env.APMX }}", path: apmx, persist-credentials: false }
+      - uses: ./apmx/.github/actions/setup-from-source
+        with: { path: apmx }
+      - name: Preview and finished run, with the real APM and a stand-in for the agent
+        run: |
+          mkdir "$RUNNER_TEMP/agent" && printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$GITHUB_WORKSPACE/apmx/scripts/fixtures/copilot_actor.py" > "$RUNNER_TEMP/agent/copilot"
+          chmod +x "$RUNNER_TEMP/agent/copilot"
+          export PATH="$RUNNER_TEMP/agent:$PATH" APMX_ACTOR_LOG="$RUNNER_TEMP/log" APMX_ACTOR_MODE=pass APMX_ACTOR_CREDENTIALS="$RUNNER_TEMP/cred" GH_TOKEN=
+          R=danielmeppiel/contoso-payments/t; factory="$R/factory#$A"; first=
+          # NAME, same|other, then the project's own packages
+          project() {
+            name=$1 want=$2; shift 2; echo "== $name: $*"
+            mkdir "$RUNNER_TEMP/$name"; cd "$RUNNER_TEMP/$name"; cp "$GITHUB_WORKSPACE/apmx/tests/fixtures/run-workflow-workspace/notes.md" .
+            if [ $# -gt 0 ]; then { printf 'name: shop\nversion: 1.0.0\ndependencies:\n  apm:\n'; printf '    - %s\n' "$@"; } > apm.yml; fi
+            apmx --from "$factory" --plan > plan.txt; sed -n '/^It holds/,$p' plan.txt
+            planned=$(sed -n 's/^Fingerprint  sha256://p' plan.txt); first=${first:-$planned}
+            apmx --from "$factory" --allow-host-access --allow-unproven-inputs > run.txt || { cat run.txt; return 1; }
+            apmx audit --format json > audit.json || { apmx audit; return 1; }
+            python3 - "$planned" "$first" "$want" <<'PY'
+          import json, sys
+          planned, first, want = sys.argv[1:]
+          facts = json.load(open("audit.json"))["facts"]
+          print("planned ", planned); print("finished", facts["definitionSha256"])
+          print("packages in the receipt:", facts["apmDependencies"], "only the project's:", facts.get("projectDependencies"), "apm audit:", facts["apmAudit"]["passed"])
+          assert planned == facts["definitionSha256"] and (planned == first) == (want == "same"), want
+          PY
+          }
+          fail=0
+          project empty same || fail=1
+          project unrelated same "$R/own#test/factory-packages" || fail=1
+          project two-parents same "$R/both#$A" || fail=1
+          project other-version-indirect other "$R/deep#$B" || fail=1
+          project other-version-by-another-package other "$R/both#$B" || fail=1
+          project other-version-direct other "$R/tool#$B" || fail=1
+          project fulfils-the-import other "$R/twin#$A" || fail=1
+          exit $fail
+      - name: The project's own checks folder
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/own-checks/checks"; cd "$RUNNER_TEMP/own-checks"; touch notes.md
+          apmx --from "danielmeppiel/contoso-payments/t/factory#$A" --on replay --plan | tail -n 1
+          touch checks/unrelated.txt; code=0
+          apmx --from "danielmeppiel/contoso-payments/t/factory#$A" --on replay --plan || code=$?
+          echo "exit $code"; test $code = 22
+      - name: Public factories
+        if: always()
+        run: |
+          mkdir "$RUNNER_TEMP/public"; cd "$RUNNER_TEMP/public"; touch go.mod request.md
+          for f in apmx-demo-factory#e8e9c5a7b1f11c668860a22d98022591d77cea97 contoso-payments/pence-factory#73ef680212d31ac8be0f65d2ac1b9debf6ca23de contoso-payments/slug-factory#090356491a1e5972cd6afe77b82ad6bb532704fa; do
+            echo "== $f"; apmx --from "danielmeppiel/$f" --on replay --plan | sed -n '/^It holds/,$p'
+          done
+          printf 'name: shop\nversion: 1.0.0\ndependencies:\n  apm:\n    - danielmeppiel/contoso-payments/t/own#%s\n' "$A" > apm.yml
+          echo "== the demo factory, in a project with packages"; apmx --from danielmeppiel/apmx-demo-factory#e8e9c5a7b1f11c668860a22d98022591d77cea97 --on replay --plan | sed -n '/^It holds/,$p'

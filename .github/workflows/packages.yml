@@ -1,7 +1,7 @@
 name: What a packaged factory's fingerprint covers
 on: { push: { branches: [test/factory-packages] } }
 permissions: { contents: read }
-env: { L: 533ce2c6f616974c8a79e7bbed5ed5150b97207c, APMX: cbd72b47d21d47bd321435c55b9f7a740037043a, A: 2fafc0fba3368b46f2fe34018ef75f5866beb664, B: 86fc2e7601702781595d815dc82bdf19ec7a8bf1 }
+env: { L: 533ce2c6f616974c8a79e7bbed5ed5150b97207c, APMX: ffb2f4720ea37cbd2cf9774d33b2964abd6e19bd, A: 2fafc0fba3368b46f2fe34018ef75f5866beb664, B: 86fc2e7601702781595d815dc82bdf19ec7a8bf1 }
 jobs:
   compare:
     runs-on: ubuntu-24.04
@@ -9,6 +9,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { repository: danielmeppiel/apmx, ref: "${{ env.APMX }}", path: apmx, persist-credentials: false }
+      - uses: danielmeppiel/apmx/.github/actions/setup@v0.9.0
+      - run: echo "OLD_APMX=$(command -v apmx)" >> "$GITHUB_ENV"
       - uses: ./apmx/.github/actions/setup-from-source
         with: { path: apmx }
       - name: Preview and finished run, with the real APM and a stand-in for the agent
@@ -29,6 +31,7 @@ jobs:
             planned=$(sed -n 's/^Fingerprint  sha256://p' "$out/plan"); if [ "$want" = first ]; then first=$planned; fi
             apmx --from "$factory" --allow-host-access --allow-unproven-inputs > "$out/run" || { cat "$out/run"; return 1; }
             apmx audit --format json > "$out/audit.json" || { apmx audit; return 1; }
+            echo "audit by 0.9.0: $($OLD_APMX audit 2>&1 | grep Dependencies | head -1)"
             python3 - "$planned" "$first" "$want" "$out/audit.json" <<'PY'
           import json, sys
           planned, first, want, path = sys.argv[1:]

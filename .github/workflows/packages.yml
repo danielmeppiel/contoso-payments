@@ -16,7 +16,7 @@ jobs:
           mkdir "$RUNNER_TEMP/agent" && printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$GITHUB_WORKSPACE/apmx/scripts/fixtures/copilot_actor.py" > "$RUNNER_TEMP/agent/copilot"
           chmod +x "$RUNNER_TEMP/agent/copilot"
           export PATH="$RUNNER_TEMP/agent:$PATH" APMX_ACTOR_LOG="$RUNNER_TEMP/log" APMX_ACTOR_MODE=pass APMX_ACTOR_CREDENTIALS="$RUNNER_TEMP/cred" GH_TOKEN=
-          R=danielmeppiel/contoso-payments/t; factory="$R/factory#$A"; first=
+          R=danielmeppiel/contoso-payments/t; factory="danielmeppiel/contoso-payments/p/factory#548854e9f535c3e270bdc4976c6f5972469accb6"; first=
           # NAME, same|other|first|refused, then the project's own packages
           project() {
             name=$1 want=$2; shift 2; echo "== $name ($want): $*"
@@ -40,18 +40,18 @@ jobs:
           }
           fail=0
           project empty first || fail=1
-          project unrelated same "$R/own#test/factory-packages" || fail=1
-          project two-parents same "$R/both#$A" || fail=1
-          project fulfils-the-import other "$R/twin#$A" || fail=1
-          project another-commit refused "$R/deep#$B" || fail=1
+          project unrelated same "danielmeppiel/contoso-payments/p/own#test/factory-packages" || fail=1
+          project two-parents same "danielmeppiel/contoso-payments/p/both#43a6ed6cbc241181a5a80cb2d099487dc6092025" || fail=1
+          project fulfils-the-import other "danielmeppiel/contoso-payments/p/twin#99bac18c3a8492d9ff8980cc7f8a1616ccb45cdc" || fail=1
+          project another-commit refused "danielmeppiel/contoso-payments/p/deep#a1772c9e55c7e3a52fcc24d2155f707d8337df7d" || fail=1
           echo "== A factory that names a branch"
-          factory="$R/loose#$L"
+          factory="danielmeppiel/contoso-payments/p/loose#bcf6094ca6ee58f2d36a1d9d820d663bff0455bd"
           project loose-empty none || fail=1
-          project loose-pinned first "$R/tool#$A" "$R/deep#$A" || fail=1
-          project loose-unrelated same "$R/tool#$A" "$R/deep#$A" "$R/own#$A" || fail=1
-          project loose-direct other "$R/tool#$B" "$R/deep#$A" || fail=1
-          project loose-indirect other "$R/tool#$A" "$R/deep#$B" || fail=1
-          project loose-by-another-package other "$R/tool#$A" "$R/both#$B" || fail=1
+          project loose-pinned first "danielmeppiel/contoso-payments/p/tool#6777904410703d93861bf8b5fea31c65f77eff33" "danielmeppiel/contoso-payments/p/deep#91a07dd4303f49b34249b3c9212f0d4509da16a6" || fail=1
+          project loose-unrelated same "danielmeppiel/contoso-payments/p/tool#6777904410703d93861bf8b5fea31c65f77eff33" "danielmeppiel/contoso-payments/p/deep#91a07dd4303f49b34249b3c9212f0d4509da16a6" "danielmeppiel/contoso-payments/p/own#1f114c0c421de15753fefa2b1c1321801e68fafa" || fail=1
+          project loose-direct other "danielmeppiel/contoso-payments/p/tool#568a5b9ffe66eb3ed117730f5466c8e162ade878" "danielmeppiel/contoso-payments/p/deep#91a07dd4303f49b34249b3c9212f0d4509da16a6" || fail=1
+          project loose-indirect other "danielmeppiel/contoso-payments/p/tool#6777904410703d93861bf8b5fea31c65f77eff33" "danielmeppiel/contoso-payments/p/deep#a1772c9e55c7e3a52fcc24d2155f707d8337df7d" || fail=1
+          project loose-by-another-package other "danielmeppiel/contoso-payments/p/tool#6777904410703d93861bf8b5fea31c65f77eff33" "danielmeppiel/contoso-payments/p/both#51d9d25cd59fa499eff707ae5c7794391d92b0a9" || fail=1
           exit $fail
       - name: The project's own checks folder
         if: always()
@@ -68,5 +68,5 @@ jobs:
           for f in apmx-demo-factory#e8e9c5a7b1f11c668860a22d98022591d77cea97 contoso-payments/pence-factory#73ef680212d31ac8be0f65d2ac1b9debf6ca23de contoso-payments/slug-factory#090356491a1e5972cd6afe77b82ad6bb532704fa; do
             echo "== $f"; apmx --from "danielmeppiel/$f" --on replay --plan | sed -n '/^It holds/,$p'
           done
-          printf 'name: shop\nversion: 1.0.0\ndependencies:\n  apm:\n    - danielmeppiel/contoso-payments/t/own#%s\n' "$A" > apm.yml
+          printf 'name: shop\nversion: 1.0.0\ndependencies:\n  apm:\n    - danielmeppiel/contoso-payments/p/own#%s\n' "1f114c0c421de15753fefa2b1c1321801e68fafa" > apm.yml
           echo "== the demo factory, in a project with packages"; apmx --from danielmeppiel/apmx-demo-factory#e8e9c5a7b1f11c668860a22d98022591d77cea97 --on replay --plan | sed -n '/^It holds/,$p'

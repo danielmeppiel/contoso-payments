@@ -1,0 +1,5 @@
+name: own-tool
+version: 1.0.0
+dependencies:
+  apm:
+    - danielmeppiel/contoso-payments/p/more#3b3cd38e9c97b9c01a14df8a8827cc11aaf48fa6

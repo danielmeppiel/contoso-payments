@@ -1,0 +1,37 @@
+name: Both fixes, signed and at the gate
+on: { push: { branches: [test/both-fixes] } }
+permissions: { contents: read }
+jobs:
+  factory:
+    uses: danielmeppiel/apmx/.github/workflows/run.yml@cd77e71ae1f46b7b9ed1dcb40c3acf676659e248
+    permissions: { contents: read, id-token: write, attestations: write }
+    with: { factory: "danielmeppiel/contoso-payments/r/both#38e389130bc4da5726f2a703602e9849cb24a1ef", workspace: both-project, hermetic-actor: true }
+  gate:
+    needs: factory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: { contents: read, attestations: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: danielmeppiel/apmx, ref: cd77e71ae1f46b7b9ed1dcb40c3acf676659e248, path: apmx, persist-credentials: false }
+      - uses: danielmeppiel/apmx/.github/actions/setup@v0.9.0
+      - run: echo "OLD_APMX=$(command -v apmx)" >> "$GITHUB_ENV"
+      - uses: ./apmx/.github/actions/setup-from-source
+        with: { path: apmx }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { path: here, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with: { name: apmx-delivery, path: delivery }
+      - name: The gate for a pull request with exactly this delivery
+        env: { GH_TOKEN: "${{ github.token }}", DEFINITION: "${{ needs.factory.outputs.definition-sha256 }}" }
+        run: |
+          cd here; base=$(git rev-parse HEAD); rsync -a --exclude .apmx-deleted ../delivery/ ./; git add -A
+          git -c user.name=t -c user.email=t@example.invalid commit -qm delivery; head=$(git rev-parse HEAD)
+          printf '{"pull_request":{"number":1,"base":{"sha":"%s","repo":{"clone_url":"%s"}},"head":{"sha":"%s"}}}' "$base" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$head" > "$RUNNER_TEMP/event.json"
+          printf 'factories:\n  allow: ["sha256:%s"]\n  require_signed: true\n  signers:\n    - workflow: danielmeppiel/apmx/.github/workflows/run.yml\n      workflow_sha: cd77e71ae1f46b7b9ed1dcb40c3acf676659e248\n      repo: %s\n      ref: %s\n' "$DEFINITION" "$GITHUB_REPOSITORY" "$GITHUB_REF" > "$RUNNER_TEMP/policy.yml"
+          export GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$RUNNER_TEMP/event.json"
+          for tool in "$OLD_APMX" apmx; do
+            code=0; $tool audit --policy "$RUNNER_TEMP/policy.yml" > "$RUNNER_TEMP/out" 2>&1 || code=$?
+            echo "== gate with $([ $tool = apmx ] && echo the fix || echo 0.9.0): exit $code"; grep -E "Factory  |Dependencies|Identity|VALID|INCOMPLETE" "$RUNNER_TEMP/out"
+          done
+          test $code = 0

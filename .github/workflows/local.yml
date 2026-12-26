@@ -1,0 +1,42 @@
+name: Both fixes, on one machine
+on: { push: { branches: [test/both-fixes] } }
+permissions: { contents: read }
+jobs:
+  local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { path: here, persist-credentials: false }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: danielmeppiel/apmx, ref: cd77e71ae1f46b7b9ed1dcb40c3acf676659e248, path: apmx, persist-credentials: false }
+      - uses: danielmeppiel/apmx/.github/actions/setup@v0.9.0
+      - run: echo "OLD_APMX=$(command -v apmx)" >> "$GITHUB_ENV"
+      - uses: ./apmx/.github/actions/setup-from-source
+        with: { path: apmx }
+      - name: The real APM and a stand-in for the agent
+        run: |
+          new=$(command -v apmx); echo "old: $OLD_APMX $($OLD_APMX --version)  new: $new"
+          mkdir "$RUNNER_TEMP/agent" && printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$GITHUB_WORKSPACE/apmx/scripts/fixtures/copilot_actor.py" > "$RUNNER_TEMP/agent/copilot"
+          chmod +x "$RUNNER_TEMP/agent/copilot"
+          export PATH="$RUNNER_TEMP/agent:$PATH" APMX_ACTOR_LOG="$RUNNER_TEMP/log" APMX_ACTOR_MODE=pass APMX_ACTOR_CREDENTIALS="$RUNNER_TEMP/cred"
+          number() { python3 -c 'import json,sys; print(json.load(sys.stdin)["facts"]["definitionSha256"])'; }
+          for name in both plain own-skill two-skills other-name by-path bundle-user rules-user; do
+            mkdir "$RUNNER_TEMP/$name"; cd "$RUNNER_TEMP/$name"; cp "$GITHUB_WORKSPACE/here/both-project/notes.md" .
+            echo "== $name: preview    $(apmx --from "danielmeppiel/contoso-payments/r/$name#38e389130bc4da5726f2a703602e9849cb24a1ef" --plan | tail -n 1)"
+            code=0; $OLD_APMX --from "danielmeppiel/contoso-payments/r/$name#38e389130bc4da5726f2a703602e9849cb24a1ef" --allow-host-access --allow-unproven-inputs > ../out 2>&1 || code=$?
+            echo "== $name: 0.9.0 run  exit $code"
+            if [ $code = 0 ]; then
+              echo "== $name: 0.9.0 number $(apmx audit --offline --format json | number)"
+              code=0; apmx audit > ../out 2>&1 || code=$?; echo "== $name: new audit of the 0.9.0 receipt  exit $code"; grep -E "Dependencies" ../out | head -1; [ $code = 0 ] || grep -E "drift|failing" ../out | tail -2
+            else
+              record=$(ls .apm/chains/*/record.json)
+              code=0
+              (cd "$GITHUB_WORKSPACE/apmx" && .venv/bin/python -c 'import sys; from pathlib import Path; from apmx.contracts.evidence import export_package; export_package(Path(sys.argv[1]), Path(sys.argv[2]))' "$RUNNER_TEMP/$name/$record" "$RUNNER_TEMP/$name-again") || code=$?
+              echo "== $name: written again from the 0.9.0 folder  exit $code"
+              code=0; apmx audit "$RUNNER_TEMP/$name-again/receipt.intoto.jsonl" > ../out 2>&1 || code=$?; echo "== $name: its audit  exit $code"; tail -n 1 ../out; echo "== $name: its number $(apmx audit "$RUNNER_TEMP/$name-again/receipt.intoto.jsonl" --offline --format json | number)"
+              code=0; $OLD_APMX audit "$RUNNER_TEMP/$name-again/receipt.intoto.jsonl" > ../out 2>&1 || code=$?; echo "== $name: 0.9.0 audit of it  exit $code"; grep "Dependencies" ../out | head -1
+              rm -rf .apm; code=0; apmx --from "danielmeppiel/contoso-payments/r/$name#38e389130bc4da5726f2a703602e9849cb24a1ef" --allow-host-access --allow-unproven-inputs > ../out 2>&1 || code=$?; echo "== $name: new run  exit $code"
+              code=0; apmx audit > ../out 2>&1 || code=$?; echo "== $name: new audit  exit $code"; grep -E "Dependencies" ../out | head -1
+            fi
+          done

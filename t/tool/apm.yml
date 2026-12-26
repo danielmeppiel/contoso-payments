@@ -1,0 +1,6 @@
+name: check-tool
+version: 1.0.0
+dependencies:
+  apm:
+    - git: parent
+      path: t/deep

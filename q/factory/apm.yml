@@ -1,0 +1,5 @@
+name: tested-factory
+version: 1.0.0
+dependencies:
+  apm:
+    - danielmeppiel/contoso-payments/q/check-tool#859e47fe174faa55790b8e6d332bf1c8ccdb68b7

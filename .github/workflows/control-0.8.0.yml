@@ -5,7 +5,7 @@ jobs:
   factory:
     uses: danielmeppiel/apmx/.github/workflows/run.yml@fae2067a0dc6ff07beda714015ff9e648f41ce63
     permissions: { contents: read, id-token: write, attestations: write }
-    with: { factory: "danielmeppiel/contoso-payments/r/plain#aa9196df1ce7373f3f86848dcecd3bc82c343b12", workspace: project, hermetic-actor: true }
+    with: { factory: "danielmeppiel/contoso-payments/r/plain#aa9196df1ce7373f3f86848dcecd3bc82c343b12", workspace: control-project, hermetic-actor: true }
   gate:
     needs: factory
     runs-on: ubuntu-24.04

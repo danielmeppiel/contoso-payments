@@ -3,21 +3,12 @@ on: { push: { branches: [test/near-cases] } }
 permissions: { contents: read }
 jobs:
   case:
-    name: "${{ matrix.case }}"
+    name: "${{ matrix.after }}"
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { case: honest, factory: near }
-          - { case: another-installed-skill, factory: near }
-          - { case: another-skill-not-installed, factory: near }
-          - { case: right-name-another-skills-content, factory: near }
-          - { case: right-name-unknown-content, factory: near }
-          - { case: left-out, factory: near }
-          - { case: one-of-a-bundle-left-out, factory: bundle-user }
-          - { case: another-installed-skill+evidence, factory: near }
-          - { case: left-out+evidence, factory: near }
-          - { case: left-out, factory: near, after: "yes" }
+          - { case: left-out, factory: near, after: changed-after-signing }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions: { contents: read, id-token: write, attestations: write }

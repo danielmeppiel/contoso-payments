@@ -1,0 +1,6 @@
+name: two-skills
+version: 1.0.0
+dependencies:
+  apm:
+    - danielmeppiel/contoso-payments/r/pair/one-tool#9a26840a774052517dabd92e026893110000724c
+    - danielmeppiel/contoso-payments/r/pair/two-tool#9a26840a774052517dabd92e026893110000724c

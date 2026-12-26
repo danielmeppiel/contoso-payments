@@ -1,0 +1,5 @@
+name: rules-user
+version: 1.0.0
+dependencies:
+  apm:
+    - danielmeppiel/contoso-payments/r/rules#9a26840a774052517dabd92e026893110000724c

@@ -37,12 +37,14 @@ def run(name, argv, cwd, extra):
     return child.returncode, log.read_text(errors="replace")
 
 
-def check(name, base, head):
+def check(name, base, head, program="apmx"):
     factory = work / f"factory-{base[:8]}"
+    if factory.exists():
+        shutil.rmtree(factory)
     git("worktree", "add", "-q", "--detach", str(factory), base)
     (factory / ".git").unlink(), git("worktree", "prune")
     hidden = {key: "" for key in ("GH_TOKEN", "GITHUB_TOKEN")}
-    code, text = run(name, ["apmx", "check", "--change", str(repo), base, head, str(factory)], work, {**hidden, "APMX_BASE_REPOSITORY": "made/up", "APMX_BASE_COMMIT": base})
+    code, text = run(name, [program, "check", "--change", str(repo), base, head, str(factory)], work, {**hidden, "APMX_BASE_REPOSITORY": "made/up", "APMX_BASE_COMMIT": base})
     receipts = list(factory.glob(".apm/*/*/receipt.intoto.jsonl"))
     assert code == 0 and receipts, text[-600:]
     with open(os.environ["GITHUB_OUTPUT"], "a") as out:
@@ -167,6 +169,10 @@ elif what == "agent":
     audit("with the list of changes only", receipt, 0)
     (receipt.parent / "evidence/sha256" / listed).unlink()
     audit("without the list of changes", receipt, 2)
+elif what == "twice":
+    for turn in (1, 2):
+        for version in ("OLD", "NEW"):
+            check(f"CHECK {turn} {version}", notes["base"], notes["head"], os.environ[f"APMX_{version}"])
 elif what == "old":
     base, head = notes["base"], notes["head"]
     gate("of this version", base, head, 0)

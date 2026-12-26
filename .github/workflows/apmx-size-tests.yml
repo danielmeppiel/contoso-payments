@@ -1,60 +1,23 @@
 name: apmx size tests
 on: { push: { branches: [apmx-size-tests] } }
-permissions: {}
+permissions: { contents: read }
 jobs:
-  moves:
-    name: ${{ matrix.label }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { label: "1,000 of 9,000", files: 9000, changed: 1000, mib: 2.5 }
-          - { label: "1,000 of 100,000", files: 100000, changed: 1000, mib: 2.5 }
-          - { label: "20,000 of 100,000", files: 100000, changed: 20000, mib: 50 }
+  twice:
+    name: old and new check on one machine
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    permissions: { contents: read, id-token: write, attestations: write }
-    env: { LABEL: "${{ matrix.label }}", FILES: "${{ matrix.files }}", CHANGED: "${{ matrix.changed }}", MIB: "${{ matrix.mib }}" }
+    env: { LABEL: "20,000 of 100,000", FILES: "100000", CHANGED: "20000", MIB: "50" }
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: actions/checkout@v5
-        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: fa304b98f403596e884efe4f7eea3dd57652277d, path: apmx-source }
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 67ffb346c52befd53a9b135e60cc8f735adaf184, path: apmx-old }
+      - uses: ./apmx-old/.github/actions/setup-from-source
+        with: { path: apmx-old }
+      - run: cp "$RUNNER_TEMP/apmx-bin/apmx" "$RUNNER_TEMP/apmx-old"; echo "APMX_OLD=$RUNNER_TEMP/apmx-old" >> "$GITHUB_ENV"; echo "APMX_NEW=$RUNNER_TEMP/apmx-bin/apmx" >> "$GITHUB_ENV"; rm -rf "$RUNNER_TEMP/apm-backend"
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: aa3e4c17ae5258a84b34379356afa8acad85e282, path: apmx-source }
       - uses: ./apmx-source/.github/actions/setup-from-source
         with: { path: apmx-source }
-      - { id: first, run: python moves.py check }
-      - uses: ./apmx-source/.github/actions/attest
-        with: { receipt: "${{ steps.first.outputs.receipt }}", repository: "${{ steps.first.outputs.repository }}", base: "${{ steps.first.outputs.base }}", head: "${{ steps.first.outputs.head }}" }
-      - { id: second, run: python moves.py moves, env: { GH_TOKEN: "${{ github.token }}" } }
-      - uses: ./apmx-source/.github/actions/attest
-        with: { receipt: "${{ steps.second.outputs.receipt }}", repository: "${{ steps.second.outputs.repository }}", base: "${{ steps.second.outputs.base }}", head: "${{ steps.second.outputs.head }}" }
-      - { run: python moves.py again, env: { GH_TOKEN: "${{ github.token }}" } }
-      - { run: python moves.py agent }
-  old:
-    name: old versions meet a new delivery
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions: { contents: read, id-token: write, attestations: write }
-    env: { LABEL: "4 of 400", FILES: "400", CHANGED: "4", MIB: "0.01" }
-    steps:
-      - uses: actions/checkout@v5
-        with: { persist-credentials: false }
-      - { id: v090, uses: danielmeppiel/apmx/.github/actions/setup@v0.9.0 }
-      - uses: actions/checkout@v5
-        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: cd139868225a4b499764d3653fa523ae25dbca3c, path: apmx-091 }
-      - uses: ./apmx-091/.github/actions/setup-from-source
-        with: { path: apmx-091 }
-      - run: |
-          cp "$RUNNER_TEMP/apmx-bin/apmx" "$RUNNER_TEMP/apmx-091"; "$RUNNER_TEMP/apmx-091" --version; "$V090/apmx" --version
-          echo "APMX_091=$RUNNER_TEMP/apmx-091" >> "$GITHUB_ENV"; echo "APMX_090=$V090/apmx" >> "$GITHUB_ENV"
-          echo "OLD_RECEIPT=$PWD/apmx-091/tests/unit/contracts/golden/receipt-v2/receipt.intoto.jsonl" >> "$GITHUB_ENV"
-          rm -rf "$RUNNER_TEMP/apm-backend"
-        env: { V090: "${{ steps.v090.outputs.path }}" }
-      - uses: actions/checkout@v5
-        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: fa304b98f403596e884efe4f7eea3dd57652277d, path: apmx-source }
-      - uses: ./apmx-source/.github/actions/setup-from-source
-        with: { path: apmx-source }
-      - { id: first, run: python moves.py check }
-      - uses: ./apmx-source/.github/actions/attest
-        with: { receipt: "${{ steps.first.outputs.receipt }}", repository: "${{ steps.first.outputs.repository }}", base: "${{ steps.first.outputs.base }}", head: "${{ steps.first.outputs.head }}" }
-      - { run: python moves.py old, env: { GH_TOKEN: "${{ github.token }}" } }
+      - run: python moves.py check
+      - run: python moves.py twice

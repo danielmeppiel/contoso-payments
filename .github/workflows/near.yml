@@ -38,11 +38,11 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/agent" && printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$GITHUB_WORKSPACE/apmx/scripts/fixtures/copilot_actor.py" > "$RUNNER_TEMP/agent/copilot"
           chmod +x "$RUNNER_TEMP/agent/copilot"
+          export PATH="$RUNNER_TEMP/agent:$PATH" APMX_ACTOR_LOG="$RUNNER_TEMP/log" APMX_ACTOR_MODE=pass APMX_ACTOR_CREDENTIALS="$RUNNER_TEMP/cred"
           mkdir "$RUNNER_TEMP/work"; cd "$RUNNER_TEMP/work"
           printf '{"source": "%s", "value": %s}\n' "$CASE ${{ matrix.after }} $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT" 88 > notes.md
           allow=$(apmx --from "$FACTORY" --plan | tail -n 1 | grep -o 'sha256:.*'); echo "The approved fingerprint: $allow"
-          PATH="$RUNNER_TEMP/agent:$PATH" APMX_ACTOR_LOG="$RUNNER_TEMP/log" APMX_ACTOR_MODE=pass APMX_ACTOR_CREDENTIALS="$RUNNER_TEMP/cred" \
-            APMX_BASE_REPOSITORY="$GITHUB_REPOSITORY" APMX_BASE_COMMIT="$GITHUB_SHA" \
+          APMX_BASE_REPOSITORY="$GITHUB_REPOSITORY" APMX_BASE_COMMIT="$GITHUB_SHA" \
             apmx --from "$FACTORY" --allow-host-access --allow-unproven-inputs
           honest=$(dirname "$(ls "$PWD"/.apm/chains/*/receipt.intoto.jsonl)"); mkdir "$RUNNER_TEMP/honest"
           cp -R "$honest/receipt.intoto.jsonl" "$honest/evidence" "$RUNNER_TEMP/honest/"; cp handoff.json "$RUNNER_TEMP/"

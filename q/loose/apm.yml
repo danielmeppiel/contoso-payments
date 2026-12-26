@@ -1,5 +1,0 @@
-name: loose-factory
-version: 1.0.0
-dependencies:
-  apm:
-    - danielmeppiel/contoso-payments/q/check-tool#test/packages-tool-2

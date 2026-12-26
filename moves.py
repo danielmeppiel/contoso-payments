@@ -1,6 +1,6 @@
 """main moves while a large delivery waits: what must run again, and what does it cost? Made-up files.
 
-usage: moves.py check|moves|again   (WORK, FILES, CHANGED, MIB, LABEL from the environment)
+usage: moves.py check|moves|again|agent|old   (WORK, FILES, CHANGED, MIB, LABEL from the environment)
 """
 import json, os, shutil, subprocess, sys, time
 from pathlib import Path
@@ -49,11 +49,11 @@ def check(name, base, head):
         out.write(f"receipt={receipts[0]}\nrepository={repo}\nbase={base}\nhead={head}\n")
 
 
-def gate(name, base, head, expected):
+def gate(name, base, head, expected, program="apmx"):
     temp = Path(os.environ["RUNNER_TEMP"])
     (temp / "event.json").write_text(json.dumps({"pull_request": {"number": 1, "base": {"sha": base, "ref": os.environ["GITHUB_REF_NAME"], "repo": {"clone_url": f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}.git"}}, "head": {"sha": head}}}))
     (temp / "policy.yml").write_text(f"factories:\n  require_signed: true\n  signers:\n    - workflow: {os.environ['GITHUB_WORKFLOW_REF'].split('@')[0]}\n      ref: {os.environ['GITHUB_REF']}\n")
-    code, text = run(f"GATE {name}", ["apmx", "audit", "--policy", str(temp / "policy.yml")], repo, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(temp / "event.json")})
+    code, text = run(f"GATE {name}", [program, "audit", "--policy", str(temp / "policy.yml")], repo, {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(temp / "event.json")})
     shown = False
     for line in text.splitlines():
         if line.startswith("Error"):
@@ -64,6 +64,23 @@ def gate(name, base, head, expected):
             print("     ", line[:210])
     assert code == expected, f"expected {expected}"
 
+
+def audit(name, receipt, expected, program="apmx"):
+    code, text = run(f"AUDIT {name}", [program, "audit", str(receipt), "--offline"], work, {})
+    for part in text.splitlines():
+        if part[:1] == "[" and part[4:13].strip() in ("Integrity", "Factory", "Outputs", "VALID   (", "INVALID", "INCOMPLET") or "missing in" in part:
+            print("     ", part[:210])
+    assert code == expected, f"expected {expected}"
+
+
+STAND_IN = """#!/usr/bin/env python3
+import json, os, shutil, sys
+if "--version" in sys.argv: print("copilot stand-in 1.0")
+elif sys.argv[-3:] == ["mcp", "list", "--json"]: print('{"mcpServers": {}}')
+else:
+    shutil.copyfile(os.environ["MADE_PATCH"], "changes.diff")
+    print(json.dumps({"type": "result", "exitCode": 0, "sessionId": "stand-in", "usage": {}}))
+"""
 
 # The run's number, so that an earlier run's signatures are about other files.
 line = "made-up line number {} of file {}, about oranges and lemons in crates, " + os.environ["GITHUB_RUN_ID"] + "\n"
@@ -88,7 +105,7 @@ if what == "check":
         path.write_text(path.read_text() + "".join(line.format(f"new {i}", n) for i in range(extra)))
     head = commit("the delivery")
     check("CHECK", base, head)
-    (work / "notes.json").write_text(json.dumps({"base": base, "head": head}))
+    (work / "notes.json").write_text(json.dumps({"base": base, "head": head, "receipt": str(next((work / f"factory-{base[:8]}").glob(".apm/*/*/receipt.intoto.jsonl")))}))
 elif what == "moves":
     base, head = notes["base"], notes["head"]
     gate("nothing moved", base, head, 0)
@@ -127,6 +144,36 @@ elif what == "moves":
     git("switch", "-q", "-c", "squashed", base), git("merge", "-q", "--squash", "edited")
     gate("the same, squashed", base, commit("squashed"), 1)
     check("CHECK AGAIN after merging main", clash, merged)
+elif what == "agent":
+    base, head = notes["base"], notes["head"]
+    with (work / "made.diff").open("wb") as out:
+        subprocess.run(["git", "-C", str(repo), "diff", "--full-index", "--no-renames", base, head], check=True, stdout=out)
+    print(f"{label}: patch {(work / 'made.diff').stat().st_size / 2**20:.1f} MiB")
+    (work / "bin").mkdir()
+    (work / "bin/copilot").write_text(STAND_IN), (work / "bin/copilot").chmod(0o755)
+    factory = work / "agent"
+    git("worktree", "add", "-q", "--detach", str(factory), base)
+    (factory / ".git").unlink(), git("worktree", "prune")
+    code, text = run("RUN with a stand-in agent", ["apmx", "job.contract.md", "--on", "copilot", "--allow-host-access", "--allow-unproven-inputs"], factory, {"PATH": f"{work / 'bin'}:{os.environ['PATH']}", "MADE_PATCH": str(work / "made.diff"), "GH_TOKEN": "", "GITHUB_TOKEN": ""})
+    assert code == 0, text[-900:]
+    (receipt,) = factory.glob(".apm/*/*/receipt.intoto.jsonl")
+    print("      disk used by the run:", subprocess.run(["du", "-sm", str(factory / ".apm")], capture_output=True, text=True).stdout.split()[0], "MiB; receipt", receipt.stat().st_size // 1024, "KiB")
+    audit("with all evidence", receipt, 0)
+    from base64 import b64decode
+    listed = json.loads(b64decode(json.loads(receipt.read_bytes().splitlines()[0])["payload"]))["subject"][0]["digest"]["sha256"]
+    for blob in (receipt.parent / "evidence/sha256").iterdir():
+        if blob.name != listed:
+            blob.unlink()
+    audit("with the list of changes only", receipt, 0)
+    (receipt.parent / "evidence/sha256" / listed).unlink()
+    audit("without the list of changes", receipt, 2)
+elif what == "old":
+    base, head = notes["base"], notes["head"]
+    gate("of this version", base, head, 0)
+    for version in ("090", "091"):
+        gate(f"of {version}", base, head, 1, os.environ[f"APMX_{version}"])
+        audit(f"of {version}, new receipt", notes["receipt"], 1, os.environ[f"APMX_{version}"])
+    audit("of this version, old receipt", os.environ["OLD_RECEIPT"], 1)
 else:
     clash = git("rev-parse", "main")
     merged = git("rev-parse", "updated")

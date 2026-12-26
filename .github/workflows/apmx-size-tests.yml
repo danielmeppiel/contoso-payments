@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: actions/checkout@v5
-        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: 67ffb346c52befd53a9b135e60cc8f735adaf184, path: apmx-source }
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: a5defb2779aef0b73a6fe81836aa414f7596dfc5, path: apmx-source }
       - uses: ./apmx-source/.github/actions/setup-from-source
         with: { path: apmx-source }
       - { id: first, run: python moves.py check }
@@ -29,3 +29,32 @@ jobs:
       - uses: ./apmx-source/.github/actions/attest
         with: { receipt: "${{ steps.second.outputs.receipt }}", repository: "${{ steps.second.outputs.repository }}", base: "${{ steps.second.outputs.base }}", head: "${{ steps.second.outputs.head }}" }
       - { run: python moves.py again, env: { GH_TOKEN: "${{ github.token }}" } }
+      - { run: python moves.py agent }
+  old:
+    name: old versions meet a new delivery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: { contents: read, id-token: write, attestations: write }
+    env: { LABEL: "4 of 400", FILES: "400", CHANGED: "4", MIB: "0.01" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - { id: v090, uses: danielmeppiel/apmx/.github/actions/setup@v0.9.0 }
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: cd139868225a4b499764d3653fa523ae25dbca3c, path: apmx-091 }
+      - uses: ./apmx-091/.github/actions/setup-from-source
+        with: { path: apmx-091 }
+      - run: |
+          cp "$RUNNER_TEMP/apmx-bin/apmx" "$RUNNER_TEMP/apmx-091"; "$RUNNER_TEMP/apmx-091" --version; "$V090/apmx" --version
+          echo "APMX_091=$RUNNER_TEMP/apmx-091" >> "$GITHUB_ENV"; echo "APMX_090=$V090/apmx" >> "$GITHUB_ENV"
+          echo "OLD_RECEIPT=$PWD/apmx-091/tests/unit/contracts/golden/receipt-v2/receipt.intoto.jsonl" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/apm-backend"
+        env: { V090: "${{ steps.v090.outputs.path }}" }
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false, repository: danielmeppiel/apmx, ref: a5defb2779aef0b73a6fe81836aa414f7596dfc5, path: apmx-source }
+      - uses: ./apmx-source/.github/actions/setup-from-source
+        with: { path: apmx-source }
+      - { id: first, run: python moves.py check }
+      - uses: ./apmx-source/.github/actions/attest
+        with: { receipt: "${{ steps.first.outputs.receipt }}", repository: "${{ steps.first.outputs.repository }}", base: "${{ steps.first.outputs.base }}", head: "${{ steps.first.outputs.head }}" }
+      - { run: python moves.py old, env: { GH_TOKEN: "${{ github.token }}" } }

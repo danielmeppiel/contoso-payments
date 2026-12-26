@@ -1,0 +1,5 @@
+name: loose-factory
+version: 1.0.0
+dependencies:
+  apm:
+    - danielmeppiel/contoso-payments/t/tool#test/factory-packages-v1
